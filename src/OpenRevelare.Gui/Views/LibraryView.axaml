@@ -1,0 +1,391 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:i18n="using:OpenRevelare.Gui.Markup"
+             xmlns:ctl="clr-namespace:OpenRevelare.Gui.Controls"
+             xmlns:vm="clr-namespace:OpenRevelare.Gui.ViewModels"
+             xmlns:views="using:OpenRevelare.Gui.Views"
+             x:DataType="vm:LibraryViewModel"
+             x:Class="OpenRevelare.Gui.Views.LibraryView">
+
+    <UserControl.Styles>
+        <!-- Everything on this wall is clickable, so everything on it has to react to the
+             pointer. Border only — a background change would fight the contact sheet's paper.
+             Nothing lifts, scales or shadows on hover either: that is a web gallery's idiom,
+             and here it would set a wall of photographs in motion under the cursor. -->
+        <Style Selector="Border.tile">
+            <Setter Property="Height" Value="240"/>
+            <Setter Property="CornerRadius" Value="5"/>
+
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="BorderBrush" Duration="0:0:0.12" />
+                    <BrushTransition Property="Background" Duration="0:0:0.12" />
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Border.tile.newTile">
+            <Setter Property="Background" Value="{DynamicResource Panel2Brush}" />
+        </Style>
+        <Style Selector="Border.tile:pointerover">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentSoftBrush}" />
+            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}" />
+        </Style>
+        <!-- Selected reads as a filled-in border, not a colour wash: the card is mostly a
+             photograph, and tinting it would lie about the print. -->
+        <Style Selector="Border.tile.selected">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+        </Style>
+        <Style Selector="Border.tile.selected:pointerover">
+            <Setter Property="BorderBrush" Value="{DynamicResource AccentHoverBrush}" />
+        </Style>
+        <Style Selector="Grid.browse Border.newTile">
+            <Setter Property="Height" Value="0"/>
+        </Style>
+        <Style Selector="Grid.browse Border.newTile Border, Grid.browse Border.newTile TextBlock.extra">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="Border.thumbnail">
+            <Setter Property="Height" Value="150"/>
+            <Setter Property="DockPanel.Dock" Value="Top"/>
+            <Setter Property="Margin" Value="0,0,0,8"/>
+        </Style>
+        <Style Selector="Grid.browse ScrollViewer#RollWallScroll">
+            <Setter Property="Background" Value="{DynamicResource PanelBrush}"/>
+        </Style>
+        <Style Selector="TextBlock.rollSummary">
+            <Setter Property="Text" Value="{ReflectionBinding Detail}"/>
+        </Style>
+        <Style Selector="Grid.browse TextBlock.rollSummary">
+            <Setter Property="Text" Value="{ReflectionBinding ShortDetail}"/>
+        </Style>
+        <Style Selector="Grid.browse Border#Card">
+            <Setter Property="Height" Value="110"/>
+            <Setter Property="Background" Value="Transparent"/>
+        </Style>
+        <Style Selector="Grid.browse Border#Card:pointerover">
+            <Setter Property="Background" Value="{DynamicResource ElevatedBrush}"/>
+        </Style>
+        <Style Selector="Grid.browse Border#Card.selected">
+            <Setter Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+        </Style>
+        <Style Selector="Grid.browse Border.thumbnail">
+            <Setter Property="DockPanel.Dock" Value="Left"/>
+            <Setter Property="Width" Value="126"/>
+            <Setter Property="Height" Value="84"/>
+            <Setter Property="Margin" Value="0,0,14,0"/>
+        </Style>
+        <Style Selector="Grid.browse TextBlock.cardTitle">
+            <Setter Property="FontFamily" Value="{DynamicResource DisplayFont}"/>
+            <Setter Property="FontSize" Value="16"/>
+        </Style>
+        <Style Selector="Grid.browse Border.selected TextBlock.cardTitle">
+            <Setter Property="Foreground" Value="{DynamicResource AccentBrush}"/>
+        </Style>
+    </UserControl.Styles>
+
+    <!-- The 图库 module: one card per roll, the card's picture is that roll's contact sheet.
+         Nothing here decodes a negative — a card is one JPEG read straight to card width. -->
+    <Grid Name="Browser" ColumnDefinitions="Auto,*" RowDefinitions="Auto,*" Background="{DynamicResource BgBrush}">
+
+        <!-- ══ 筛选侧栏 ══════════════════════════════════════════════════════
+             Facets are built from the catalog index, which is already in memory — the roll
+             list is drawn from it, so grouping it costs a LINQ pass, not a query. Hidden
+             entirely on an empty catalog: an empty sidebar next to an empty wall is just two
+             ways of saying the same nothing.
+             ═══════════════════════════════════════════════════════════════════ -->
+        <Border Name="Sidebar" Grid.Column="0" Grid.RowSpan="2" Width="258" Padding="16,20,16,6" Margin="0" CornerRadius="0" Classes="surface"
+                IsVisible="{Binding !IsEmpty}"
+                BorderThickness="0">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top" Spacing="6">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="{i18n:T '胶卷列表'}" FontFamily="{DynamicResource DisplayFont}" FontSize="22" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding RollCountText}" FontSize="12" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ToggleButton Name="BrowseToggle" Grid.Column="1" IsChecked="True" Padding="8,3"
+                                      ToolTip.Tip="{i18n:T '筛选与排序'}">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <ctl:Icon Data="{StaticResource IcoGrid}" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{i18n:T '卷墙'}" IsVisible="{Binding #BrowseToggle.IsChecked}" FontSize="12"/>
+                                <TextBlock Text="{i18n:T '卷览'}" IsVisible="{Binding !#BrowseToggle.IsChecked}" FontSize="12"/>
+                            </StackPanel>
+                        </ToggleButton>
+                    </Grid>
+                    <TextBox Text="{Binding SearchText}" Watermark="{i18n:T '搜索卷名 / 卷号 / 胶卷 / 相机'}">
+                        <TextBox.InnerLeftContent>
+                            <ctl:Icon Data="{StaticResource IcoLens}" Margin="7,0,4,0" Foreground="{DynamicResource TextDimBrush}"/>
+                        </TextBox.InnerLeftContent>
+                    </TextBox>
+                    <!-- 排序: the key picker and its direction. Here rather than in the header
+                         because this sidebar is already the "how am I looking at this wall"
+                         column; the header is the wall's name and its count. -->
+                    <Grid ColumnDefinitions="*,Auto">
+                        <ComboBox Grid.Column="0" HorizontalAlignment="Stretch"
+                                  ItemsSource="{Binding SortOptions}"
+                                  SelectedItem="{Binding SelectedSort}"
+                                  ToolTip.Tip="{i18n:T '卷墙的排列顺序。该项为空的卷排在最后'}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SortOption">
+                                    <TextBlock Text="{Binding Name}" />
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <Button Grid.Column="1" Classes="icon" Margin="4,0,0,0"
+                                Click="OnSortDirectionClick"
+                                AutomationProperties.Name="{i18n:T '排序方向'}"
+                                ToolTip.Tip="{Binding SortDirectionTip}">
+                            <!-- Two glyphs, one visible: a converter for a two-state icon is a
+                                 class to find and a binding to read, where this is the state
+                                 itself. -->
+                            <Panel>
+                                <ctl:Icon Data="{StaticResource IcoSortDesc}" IsVisible="{Binding SortDescending}" />
+                                <ctl:Icon Data="{StaticResource IcoSort}" IsVisible="{Binding !SortDescending}" />
+                            </Panel>
+                        </Button>
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasActiveFilter}">
+                        <TextBlock Grid.Column="0" Text="{Binding FilterSummary}" FontSize="{DynamicResource FontXs}"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMuteBrush}" />
+                        <Button Grid.Column="1" Content="{i18n:T '清除'}" FontSize="{DynamicResource FontXs}" Padding="8,1"
+                                IsVisible="{Binding HasActiveFilter}" Click="OnClearFiltersClick" />
+                    </Grid>
+                </StackPanel>
+
+                <ScrollViewer Name="Facets" HorizontalScrollBarVisibility="Disabled" Margin="0,10,0,0">
+                    <ItemsControl ItemsSource="{Binding Facets}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:FilterFacet">
+                                <StackPanel Margin="0,0,0,14" Spacing="3">
+                                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource FontXs}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextDimBrush}" />
+                                    <ItemsControl ItemsSource="{Binding Options}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:FilterOption">
+                                                <CheckBox IsChecked="{Binding IsChecked}"
+                                                          Content="{Binding Label}" FontSize="{DynamicResource FontSm}"
+                                                          MinHeight="0" Padding="7,1,0,1" />
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- The wall starts directly below navigation; its full height belongs to scrolling previews. -->
+        <Border Name="ProofPane" Grid.Column="1" Grid.RowSpan="2" IsVisible="False" Background="{DynamicResource BgBrush}"
+                Padding="26,22" Margin="4,0,0,0">
+            <Grid Name="Proof" DataContext="{Binding Selected}" RowDefinitions="Auto,*,Auto">
+                <Border BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderSoftBrush}" Padding="0,0,0,17" Margin="0,0,0,18">
+                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" RowDefinitions="Auto,Auto" x:DataType="vm:RollCard">
+                        <DockPanel LastChildFill="True">
+                            <TextBlock DockPanel.Dock="Right" Text="{Binding SheetNotes.RollNumber}" MaxWidth="110" Margin="12,0,4,0"
+                                       VerticalAlignment="Center" Classes="readout" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource AccentBrush}"/>
+                            <TextBlock Text="{Binding Title}" FontFamily="{DynamicResource DisplayFont}" FontSize="27"
+                                       TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                        <Button Grid.Column="1" Classes="quiet" Click="OnInfoClick" Margin="8,0" ToolTip.Tip="{i18n:T '卷信息…'}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <ctl:Icon Data="{StaticResource IcoInfo}"/>
+                                <TextBlock Text="{i18n:T '卷信息…'}"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="2" Classes="icon" Click="OnPreviewClick" Margin="0,0,10,0" ToolTip.Tip="{i18n:T '大图预览'}" AutomationProperties.Name="{i18n:T '大图预览'}">
+                            <ctl:Icon Data="{StaticResource IcoLens}"/>
+                        </Button>
+                        <ToggleButton Grid.Column="3" Name="ShowPaper" Classes="viewMode" IsVisible="False" Click="ToggleProof">
+                            <StackPanel Orientation="Horizontal" Spacing="7">
+                                <ctl:Icon Data="{StaticResource IcoIndex}" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding !#ShowPaper.IsChecked}"/>
+                                <ctl:Icon Data="{StaticResource IcoGrid}" Foreground="{DynamicResource AccentBrush}" IsVisible="{Binding #ShowPaper.IsChecked}"/>
+                                <TextBlock Text="{i18n:T '查看印样'}" IsVisible="{Binding !#ShowPaper.IsChecked}" Foreground="{DynamicResource AccentBrush}"/>
+                                <TextBlock Text="{i18n:T '照片网格'}" IsVisible="{Binding #ShowPaper.IsChecked}" Foreground="{DynamicResource AccentBrush}"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <TextBlock Grid.Row="1" Grid.ColumnSpan="4" Margin="0,8,0,0" Text="{Binding IndexSubtitle}"
+                                   Foreground="{DynamicResource TextDimBrush}" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                </Border>
+                <Panel Grid.Row="1" x:DataType="vm:RollCard" DoubleTapped="OnCardDoubleTapped">
+                    <TextBlock Text="{i18n:T '（暂无印样）'}" IsVisible="{Binding HasNoCover}" VerticalAlignment="Center"
+                               HorizontalAlignment="Center" Foreground="{DynamicResource TextDimBrush}"/>
+                    <ctl:GallerySheet Name="ProofSheet" Notes="{Binding SheetNotes}"/>
+                    <ScrollViewer Name="FrameScroll" IsVisible="False" HorizontalScrollBarVisibility="Disabled">
+                        <ctl:ContactGrid Name="FramesGrid" Margin="0,0,12,0" FontFamily="{DynamicResource InterfaceFont}"
+                                         Foreground="{DynamicResource TextDimBrush}" Cursor="Hand" TileSize="{Binding #FrameZoom.Value}"/>
+                    </ScrollViewer>
+                </Panel>
+                <Border Grid.Row="2" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSoftBrush}" Margin="0,8,0,0" Padding="0,8,0,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock x:DataType="vm:RollCard" Text="{Binding Detail}" Classes="readout" VerticalAlignment="Center"
+                                   FontFamily="{DynamicResource InterfaceFont}" Foreground="{DynamicResource TextDimBrush}" TextTrimming="CharacterEllipsis"/>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="9" IsVisible="{Binding #FrameScroll.IsVisible}">
+                            <ctl:Icon Data="{StaticResource IcoGrid}" RenderTransform="scale(0.7)"/>
+                            <Slider Name="FrameZoom" Width="132" Minimum="150" Maximum="610" Value="310"
+                                    ToolTip.Tip="{i18n:T '缩略图大小'}" AutomationProperties.Name="{i18n:T '缩略图大小'}"/>
+                            <ctl:Icon Data="{StaticResource IcoGrid}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+        <ScrollViewer Name="RollWallScroll" Grid.Column="1" Grid.RowSpan="2" Padding="3,7,12,12"
+                      VerticalScrollBarVisibility="Auto" IsVisible="{Binding !IsEmpty}">
+            <ItemsControl ItemsSource="{Binding Rolls}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RollCard">
+                      <Panel>
+
+                        <!-- 新建卷 tile: same footprint as a roll card so the wall stays a grid,
+                             and it leads the row it is in. One click, not two — it is a button. -->
+                        <Border Classes="tile newTile" IsVisible="{Binding IsNewTile}" Margin="5,0" ClipToBounds="True" Width="{Binding $parent[views:LibraryView].RollCardWidth}"
+                                BorderThickness="1" Padding="10"
+                                Cursor="Hand" Tapped="OnNewTileTapped">
+                            <StackPanel Spacing="9">
+                                <!-- Empty, not filled: this cell is a slot waiting for a roll, and
+                                     drawing it as a filled frame with a big ＋ made it compete with
+                                     the photographs beside it for the eye. -->
+                                <Border Height="150" CornerRadius="8" Background="{DynamicResource GrooveBrush}">
+                                    <Border Width="44" Height="44" CornerRadius="22" Background="{DynamicResource ElevatedBrush}"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <ctl:Icon Data="{StaticResource IcoPlus}" Foreground="{DynamicResource TextDimBrush}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
+                                </Border>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="{i18n:T '新建卷…'}" FontSize="{DynamicResource FontMd}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextBrush}" />
+                                    <TextBlock Classes="extra" Text="{i18n:T '选择一张或多张负片（多选 = 整卷）'}" FontSize="{DynamicResource FontXs}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextMuteBrush}" />
+                                    <TextBlock Classes="extra" Text=" " FontSize="{DynamicResource FontXs}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Name="Card" Classes="tile" Classes.selected="{Binding IsSelected}"
+                                Margin="5" Width="{Binding $parent[views:LibraryView].RollCardWidth}" Cursor="Hand"
+                                IsVisible="{Binding !IsNewTile}"
+                                BorderThickness="1" Padding="10"
+                                DoubleTapped="OnCardDoubleTapped" PointerEntered="OnCardEntered"
+                                PointerExited="OnCardExited"
+                                PointerPressed="OnCardPressed">
+                            <Border.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="{i18n:T '大图预览'}" Click="OnPreviewClick" />
+                                    <MenuItem Header="{i18n:T '打开这一卷修片'}" Click="OnOpenClick" />
+                                    <MenuItem Header="{i18n:T '重命名…'}" Click="OnRenameClick" />
+                                    <MenuItem Header="{i18n:T '卷信息…'}" Click="OnInfoClick"
+                                              ToolTip.Tip="{i18n:T '相机 / 胶卷 / 卷号 / 冲洗 …，会烧在印样标识条上'}" />
+                                    <MenuItem Header="{i18n:T '保存封面印样副本…'}" Click="OnExportSheetClick"
+                                              ToolTip.Tip="{i18n:T '另存这一卷的印样封面（不需要重新解码整卷）'}" />
+                                    <MenuItem Header="{i18n:T '重新定位工程…'}" Click="OnRelocateClick"
+                                              ToolTip.Tip="{i18n:T '工程文件被移动过时，指向它的新位置'}" />
+                                    <Separator />
+                                    <MenuItem Header="{i18n:T '在资源管理器中显示'}" Click="OnRevealClick" />
+                                    <Separator />
+                                    <MenuItem Header="{i18n:T '从目录移除（保留工程文件）'}" Click="OnForgetClick" />
+                                    <MenuItem Header="{i18n:T '删除工程文件…'}" Click="OnDeleteClick" />
+                                </ContextMenu>
+                            </Border.ContextMenu>
+
+                            <DockPanel>
+                                <Border Classes="thumbnail" Background="{DynamicResource GrooveBrush}"
+                                        CornerRadius="2" ClipToBounds="True">
+                                    <Panel>
+                                        <TextBlock Text="{i18n:T '（暂无印样）'}" FontSize="{DynamicResource FontXs}"
+                                                   IsVisible="{Binding HasNoCover}"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextDimBrush}" />
+                                        <ctl:GallerySheet Source="{Binding Cover}" Notes="{Binding SheetNotes}" />
+                                    </Panel>
+                                </Border>
+
+                                <StackPanel Spacing="5" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Title}" Classes="cardTitle" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis"
+                                               />
+                                    <TextBlock Text="{Binding Subtitle}" ToolTip.Tip="{Binding Subtitle}" FontSize="{DynamicResource FontXs}"
+                                               TextTrimming="CharacterEllipsis"
+                                               IsVisible="{Binding Subtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                               Foreground="{DynamicResource TextDimBrush}" />
+                                    <!-- Frame count and timestamp are measurements, so they are set
+                                         like the other readouts in the app rather than as prose. -->
+                                    <TextBlock Classes="readout rollSummary" FontFamily="{DynamicResource InterfaceFont}" ToolTip.Tip="{Binding Detail}" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextMuteBrush}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                      </Panel>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        <Border Grid.ColumnSpan="2" Grid.RowSpan="2" IsVisible="{Binding IsEmpty}" Margin="12"
+                Classes="surface">
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="16" MaxWidth="460" Margin="24">
+                <Border Width="56" Height="56" CornerRadius="18" Background="{DynamicResource AccentSoftBrush}" HorizontalAlignment="Center">
+                    <Viewbox Width="32" Height="32" HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <ctl:Icon Data="{StaticResource IcoFilm}" Foreground="{DynamicResource AccentBrush}" />
+                    </Viewbox>
+                </Border>
+                <TextBlock Text="{i18n:T '从第一卷开始'}" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                <TextBlock Text="{i18n:T '导入负片，完成校准，再细调成片。每一卷都会自动保存在这里。'}"
+                           Foreground="{DynamicResource TextDimBrush}" TextWrapping="Wrap" TextAlignment="Center" />
+                <Button Classes="primary" Click="OnNewRollClick" HorizontalAlignment="Center" Padding="22,10">
+                    <Grid ColumnDefinitions="Auto,*">
+                        <ctl:Icon Grid.Column="0" Margin="0,0,8,0" VerticalAlignment="Center" Data="{StaticResource IcoPlus}" />
+                        <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{i18n:T '导入第一卷'}" />
+                    </Grid>
+                </Button>
+                <StackPanel Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center" Margin="0,12,0,0">
+                    <TextBlock Text="{i18n:T '01 导入'}" Classes="eyebrow" />
+                    <ctl:Icon Data="{StaticResource IcoChevron}" Foreground="{DynamicResource TextMuteBrush}" />
+                    <TextBlock Text="{i18n:T '02 校准'}" Classes="eyebrow" />
+                    <ctl:Icon Data="{StaticResource IcoChevron}" Foreground="{DynamicResource TextMuteBrush}" />
+                    <TextBlock Text="{i18n:T '03 成片'}" Classes="eyebrow" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <!-- Transparent to input so leaving the original card always dismisses the sheet. -->
+        <Border Name="SheetShade" Grid.ColumnSpan="2" Grid.RowSpan="2" Background="#0A0A0A" IsHitTestVisible="False" Opacity="0"/>
+        <Border Name="SheetLoupe" Grid.ColumnSpan="2" Grid.RowSpan="2" IsVisible="False" Opacity="0"
+                IsHitTestVisible="False" RenderTransformOrigin="50%,50%" CornerRadius="12"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                BorderThickness="1" BorderBrush="#50FFFFFF" BoxShadow="0 16 42 0 #70000000">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0%,0%" EndPoint="0%,100%">
+                    <GradientStop Color="#909090" Offset="0"/>
+                    <GradientStop Color="#777777" Offset="0.36"/>
+                    <GradientStop Color="#696969" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <Grid RowDefinitions="*,54">
+                <Border Margin="17,17,17,17" BoxShadow="0 3 10 0 #50000000">
+                    <ctl:GallerySheet Name="LargeSheet"/>
+                </Border>
+                <Border Grid.Row="1" Background="#EE1C1B1A" CornerRadius="0,0,11,11" Padding="18,0">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel VerticalAlignment="Center" Spacing="3">
+                            <TextBlock Text="{i18n:T '胶片印样'}" FontSize="10" FontWeight="SemiBold" Foreground="#FFB088"/>
+                            <TextBlock Name="SheetTitle" Foreground="#F4F4F4" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                        </StackPanel>
+                        <TextBlock Name="SheetCount" Grid.Column="1" Foreground="#E4E4E4" VerticalAlignment="Center" Margin="14,0,0,0"/>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>

@@ -1,0 +1,166 @@
+using Avalonia;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using OpenRevelare.Core;
+using OpenRevelare.Gui.Controls;
+
+namespace OpenRevelare.Gui.Interop;
+
+/// <summary>
+/// Turns a Core <see cref="ImageBuffer"/> into an Avalonia bitmap for on-screen display.
+///
+/// The buffer handed in is already display-encoded in the ROLL'S OUTPUT SPACE — the render did the
+/// step-4 conversion and Stage 2 ran inside that space — so there is no colour maths left to do
+/// here. This is pure quantisation to 8-bit BGRA.
+///
+/// NO DISPLAY MANAGEMENT, deliberately — this class does not try to reach the user's PANEL
+/// correctly. Doing that means what Photoshop and Lightroom do: convert through the OS's
+/// registered display profile, a calibrator's MEASUREMENT of that individual panel. A dropdown of
+/// standard spaces is not that, and a wrong guess is worse than none. Anyone who needs that
+/// calibrates their display and lets the OS convert.
+///
+/// It does, however, DECLARE what space the pixels are in, via <see cref="ToBitmap(ImageBuffer,
+/// ColorSpaceDef)"/>, so the draw path can convert correctly instead of guessing. Handing the
+/// compositor an untagged buffer is what made a Display P3 roll oversaturate on macOS and made
+/// the three platforms disagree with each other and with the export; see
+/// <see cref="ColorManagedImage"/> for the mechanism and for what it still cannot fix.
+///
+/// Soft proofing also used to live here as a working→target→back round trip, simulating an export
+/// the render itself was not doing. It is gone because it stopped being a simulation of anything:
+/// the output space is a render parameter now, so the preview shows the real thing.
+/// </summary>
+public static class BitmapConvert
+{
+    /// <summary>
+    /// As <see cref="ToBitmap(ImageBuffer)"/>, additionally DECLARING the space the pixels are
+    /// encoded in so <see cref="ColorManagedImage"/> can convert rather than assume.
+    ///
+    /// Every preview that the user grades against goes through here. The untagged overload stays
+    /// for buffers that are genuinely sRGB by construction (contact sheets, UI patches).
+    /// </summary>
+    public static WriteableBitmap ToBitmap(ImageBuffer img, ColorSpaceDef space)
+    {
+        WriteableBitmap bmp = ToBitmap(img);
+        ColorManagedImage.Declare(bmp, space);
+        return bmp;
+    }
+
+    /// <summary>Display-encoded [0,1] interleaved RGB → 8-bit Bgra8888 WriteableBitmap.
+    /// Safe to call off the UI thread (a WriteableBitmap is not a control).
+    ///
+    /// Untagged: the result is treated as sRGB when drawn. Correct for an sRGB roll and for the
+    /// sRGB-by-construction UI surfaces; use the overload taking a space for anything else.</summary>
+    public static WriteableBitmap ToBitmap(ImageBuffer srgb)
+    {
+        int w = srgb.Width, h = srgb.Height;
+        var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+                                      PixelFormat.Bgra8888, AlphaFormat.Opaque);
+        using ILockedFramebuffer fb = bmp.Lock();
+        float[] d = srgb.Data;
+        unsafe
+        {
+            byte* basePtr = (byte*)fb.Address;
+            int stride = fb.RowBytes;
+            for (int y = 0; y < h; y++)
+            {
+                byte* row = basePtr + y * stride;
+                int di = y * w * 3;
+                for (int x = 0; x < w; x++)
+                {
+                    row[x * 4 + 0] = To8(d[di + 2]);   // B
+                    row[x * 4 + 1] = To8(d[di + 1]);   // G
+                    row[x * 4 + 2] = To8(d[di + 0]);   // R
+                    row[x * 4 + 3] = 255;              // A
+                    di += 3;
+                }
+            }
+        }
+        return bmp;
+    }
+
+    /// <summary>Boolean mask → translucent-red Bgra8888 overlay (masked = red, else transparent).</summary>
+    public static WriteableBitmap ToMaskOverlay(bool[] mask, int w, int h)
+        => ToMaskOverlay(mask, w, h, r: 230, g: 0, b: 0, a: 140);
+
+    public static WriteableBitmap ToRgbaOverlay(byte[] rgba, int width, int height)
+    {
+        var bitmap = new WriteableBitmap(new PixelSize(width, height), new Vector(96, 96),
+            PixelFormat.Rgba8888, AlphaFormat.Unpremul);
+        using var framebuffer = bitmap.Lock();
+        for (int y = 0; y < height; y++)
+            System.Runtime.InteropServices.Marshal.Copy(rgba, y * width * 4,
+                framebuffer.Address + y * framebuffer.RowBytes, width * 4);
+        return bitmap;
+    }
+
+    /// <summary>Boolean mask → translucent colour Bgra8888 overlay (masked = colour, else transparent).</summary>
+    public static WriteableBitmap ToMaskOverlay(bool[] mask, int w, int h, byte r, byte g, byte b, byte a)
+    {
+        var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+                                      PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+        using ILockedFramebuffer fb = bmp.Lock();
+        unsafe
+        {
+            byte* basePtr = (byte*)fb.Address;
+            int stride = fb.RowBytes;
+            for (int y = 0; y < h; y++)
+            {
+                byte* row = basePtr + y * stride;
+                int mi = y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    bool on = mask[mi + x];
+                    row[x * 4 + 0] = on ? b : (byte)0;
+                    row[x * 4 + 1] = on ? g : (byte)0;
+                    row[x * 4 + 2] = on ? r : (byte)0;
+                    row[x * 4 + 3] = on ? a : (byte)0;
+                }
+            }
+        }
+        return bmp;
+    }
+
+    /// <summary>Two boolean masks → dual-colour Bgra8888 overlay (shadow = blue, highlight = red, else transparent).</summary>
+    public static WriteableBitmap ToClippingOverlay(bool[] shadows, bool[] highlights, int w, int h)
+    {
+        const byte sR = 13, sG = 87, sB = 255, sA = 140;   // underexposed: blue
+        const byte hR = 255, hG = 31, hB = 15, hA = 140;   // overexposed:  red
+
+        var bmp = new WriteableBitmap(new PixelSize(w, h), new Vector(96, 96),
+                                      PixelFormat.Bgra8888, AlphaFormat.Unpremul);
+        using ILockedFramebuffer fb = bmp.Lock();
+        unsafe
+        {
+            byte* basePtr = (byte*)fb.Address;
+            int stride = fb.RowBytes;
+            for (int y = 0; y < h; y++)
+            {
+                byte* row = basePtr + y * stride;
+                int mi = y * w;
+                for (int x = 0; x < w; x++)
+                {
+                    int px = x * 4;
+                    if (shadows[mi + x])
+                    {
+                        row[px + 0] = sB; row[px + 1] = sG; row[px + 2] = sR; row[px + 3] = sA;
+                    }
+                    else if (highlights[mi + x])
+                    {
+                        row[px + 0] = hB; row[px + 1] = hG; row[px + 2] = hR; row[px + 3] = hA;
+                    }
+                    else
+                    {
+                        row[px + 0] = 0; row[px + 1] = 0; row[px + 2] = 0; row[px + 3] = 0;
+                    }
+                }
+            }
+        }
+        return bmp;
+    }
+
+    private static byte To8(float v)
+    {
+        float s = v * 255.0f + 0.5f;
+        return s <= 0f ? (byte)0 : s >= 255f ? (byte)255 : (byte)s;
+    }
+}

@@ -1,0 +1,306 @@
+Filmglow 1.0.0 · See NOTICE.md for distribution scope. The macOS build bundles the PURE Neg engine and runtime. No Resolve LUTs, DeepWB weights or PURE Neg brand images are supplied. Original upstream notices follow.
+
+OpenRevelare — Third-Party Notices
+================================
+
+This file lists the third-party components redistributed with OpenRevelare
+(C# / .NET 8 build), along with their licenses and required attribution.
+
+All native libraries are loaded dynamically and are built from unmodified
+upstream source or redistributed upstream binaries. Platform packaging may
+adjust loader metadata (for example a macOS dylib install name) without
+changing library code.
+Where a component is licensed under the LGPL, users may replace it with a
+compatible (including modified) version by substituting the corresponding
+file in the installation directory.
+
+Automatic dust review integrates MIT-licensed engine code from PURE Neg,
+maintained by easonzhangbin and the PURE Neg contributors:
+https://github.com/easonzhangbin/PURENeg
+Its underlying film-dust engine is by Magnus Holmes:
+https://github.com/magholmes/film-dust
+OpenRevelare downloads the headless component from its integration fork,
+https://github.com/Toshihiko-Lin/PURENeg at cbcc9fc825ba9aaf12304c7e9524643995faf4dd.
+Thank you to both projects for making this film-cleaning work available.
+The component directory retains both MIT licenses, upstream third-party and
+model provenance notices, and the license for the runtime from nodejs.org.
+The optional platform download includes FibreNet inference, the native detector
+and runtime dependencies: CoreML on macOS, ONNX Runtime on Windows/Linux.
+The adapted inference host and model conversion sources are in
+src/OpenRevelare.PureNeg.ModelHost and packaging/pureneg in the OpenRevelare
+source repository; OpenRevelare-owned code remains under GPL-3.0.
+PURE Neg and film-dust retain their upstream MIT licenses. Model provenance,
+torchvision/scikit-image BSD notices, and runtime licenses remain in the
+component directory. The application also embeds the pinned engine license
+texts and provenance notices for offline viewing before installation.
+PURE Neg brand artwork supplied with the original project's brand guide is
+used to identify this optional component. Artwork belongs to its original
+rights holders and is not automatically covered by the software MIT license.
+See Assets/pureneg/NOTICE.txt in the GUI source for the supplied artwork origin.
+The OpenRevelare analysis adapter includes the candidate attribution rules
+from PURE Neg's MIT-licensed src/review.cjs.
+Windows distributions built with the optional CPU accelerator include the
+Node-API build of film-dust at that same revision, with the accompanying MIT
+licenses and notices in optional/pureneg. The MSVC build substitutes its
+force-inline spelling for the upstream GCC attribute.
+
+All platforms ship the application-owned OpenRevelare.Raw.Native shared library
+containing unmodified LibRaw 0.22.3 sources, libjpeg-turbo 3.1.2, Little CMS 2.19.1,
+and the OpenRevelare C ABI bridge. Windows uses a .dll, Linux a lib*.so, and
+macOS a lib*.dylib. The separate application-owned Little CMS shared library
+continues to serve the color-management pipeline.
+See packaging/libraw/ for pinned source URLs, SHA-256 checksums, build commands,
+and bridge sources; see licenses/raw/ in the distribution for license texts.
+
+-------------------------------------------------------------------------------
+1. LibRaw
+   License  : GNU Lesser General Public License v2.1 (LGPL-2.1-only)
+              OR Common Development and Distribution License 1.0 (CDDL-1.0)
+   Source   : https://www.libraw.org/
+
+   OpenRevelare uses LibRaw under LGPL-2.1. It is loaded dynamically as a shared
+   library and is not modified. Users may replace it with a modified version
+   subject to LGPL-2.1 terms.
+
+   All platforms compile LibRaw 0.22.3 from the official source archive.
+   The application ABI bridge is linked into the same replaceable shared library.
+
+   Full LGPL-2.1 text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+   Full CDDL-1.0 text: https://opensource.org/license/cddl-1-0
+
+-------------------------------------------------------------------------------
+3. libjpeg-turbo 3.1.2 (statically linked into the LibRaw shared library)
+   License  : IJG License AND BSD 3-Clause AND zlib License
+   Source   : https://libjpeg-turbo.org/
+
+-------------------------------------------------------------------------------
+4. Little CMS (lcms2) 2.19.1
+   License  : MIT License
+   Author   : Marti Maria Saguer
+   Copyright: Copyright (c) 1998-2026 Marti Maria Saguer
+   Source   : https://github.com/mm2/Little-CMS/releases/tag/lcms2.19.1
+
+   OpenRevelare builds and redistributes its own shared Little CMS library from
+   the unmodified official 2.19.1 release archive. The source URL and SHA-256
+   are pinned in packaging/lcms/, and each platform build produces an
+   lcms2.manifest.json containing the exact source and binary hashes.
+
+-------------------------------------------------------------------------------
+6. Avalonia UI
+   License  : MIT License
+   Source   : https://github.com/AvaloniaUI/Avalonia
+
+   Includes Avalonia.Desktop, Avalonia.Themes.Fluent, Avalonia.Skia,
+   Avalonia.Native (libAvaloniaNative.dylib), Avalonia.X11, Avalonia.Win32
+   and MicroCom.Runtime.
+
+-------------------------------------------------------------------------------
+7. Inter (typeface, via Avalonia.Fonts.Inter)
+   License  : SIL Open Font License 1.1 (OFL-1.1)
+   Author   : Rasmus Andersson
+   Source   : https://rsms.me/inter/
+
+   Copyright (c) 2016 The Inter Project Authors.
+   This Font Software is licensed under the SIL Open Font License, Version 1.1.
+   Full OFL-1.1 text: https://openfontlicense.org/
+
+-------------------------------------------------------------------------------
+8. SkiaSharp / Skia
+   SkiaSharp bindings : MIT License — Copyright (c) Microsoft Corporation
+   Skia               : BSD 3-Clause License — Copyright (c) Google LLC
+   Source             : https://github.com/mono/SkiaSharp
+                        https://skia.org/
+
+-------------------------------------------------------------------------------
+9. HarfBuzzSharp / HarfBuzz
+   HarfBuzzSharp bindings : MIT License
+   HarfBuzz               : MIT License ("Old MIT") — Copyright (c) 2010-2023
+                            Google, Inc.; Behdad Esfahbod and others
+   Source                 : https://github.com/harfbuzz/harfbuzz
+
+-------------------------------------------------------------------------------
+10. BitMiracle.LibTiff.NET
+    License  : BSD 3-Clause License
+    Author   : Bit Miracle
+    Source   : https://github.com/BitMiracle/libtiff.net
+
+-------------------------------------------------------------------------------
+11. SixLabors.ImageSharp (v3.1)
+    License  : Six Labors Split License 1.0
+    Source   : https://github.com/SixLabors/ImageSharp
+
+    ImageSharp 3.x is dual-licensed: the Apache License 2.0 terms apply to
+    qualifying users (open-source projects, and individuals/organisations
+    below the revenue threshold stated in the license); otherwise a
+    commercial license is required.
+
+    Full license text: https://github.com/SixLabors/ImageSharp/blob/main/LICENSE
+
+-------------------------------------------------------------------------------
+12. ONNX Runtime
+    License  : MIT License
+    Author   : Microsoft Corporation
+    Source   : https://github.com/microsoft/onnxruntime
+
+-------------------------------------------------------------------------------
+13. Deep White Balance  (models/net_awb.onnx)
+    ⚠ NOT COVERED BY THIS PROGRAM'S GPL-3.0 LICENCE — SEPARATE TERMS BELOW
+    License  : Creative Commons Attribution-NonCommercial-ShareAlike 4.0
+               International (CC BY-NC-SA 4.0). The upstream README further
+               states: "This software is provided for research purposes only
+               and CAN NOT be used for commercial purposes."
+    Authors  : Mahmoud Afifi, Konstantinos G. Derpanis, Björn Ommer,
+               Michael S. Brown
+    Paper    : "Deep White-Balance Editing", CVPR 2020
+    Source   : https://github.com/mahmoudnafifi/Deep_White_Balance
+    Distribution: Optional model download from OpenRevelare GitHub / Gitee.
+    Notice   : models/DeepWB-NOTICE.txt (also provided as a Gitee attachment).
+
+    These weights are an optional third-party download, excluded from default
+    OpenRevelare packages. OpenRevelare's own GPL-3.0 grant does not extend to this
+    file and could not: the copyright is the authors', and the terms above
+    are theirs. OpenRevelare is distributed free of charge, with no sale,
+    subscription or in-app purchase, so the distribution itself is not for
+    commercial advantage.
+
+    Whoever receives this file is bound by CC BY-NC-SA 4.0 independently of
+    the GPL-3.0 rights they hold over the program's source code. In
+    particular, the GPL-3.0 right to redistribute OpenRevelare commercially
+    does NOT extend to these weights — do not add them to commercial packages.
+    Everything except 智能色偏修正 works without it. The authors also ask that
+    the paper above be cited.
+
+    Full licence text:
+    https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode
+    See also: models/README.md
+
+-------------------------------------------------------------------------------
+14. .NET Community Toolkit (CommunityToolkit.Mvvm)
+    License  : MIT License
+    Author   : .NET Foundation and Contributors
+    Source   : https://github.com/CommunityToolkit/dotnet
+
+-------------------------------------------------------------------------------
+15. .NET Runtime (shipped self-contained)
+    License  : MIT License
+    Author   : .NET Foundation and Contributors
+    Source   : https://github.com/dotnet/runtime
+
+    Includes Tmds.DBus.Protocol (MIT) on the Linux build.
+
+-------------------------------------------------------------------------------
+16. Resolve Film Look LUTs  (shipped 胶片风格, luts/ beside the executable)
+    ⚠ NOT COVERED BY THIS PROGRAM'S GPL-3.0 LICENCE — SEE BELOW
+    Author   : Blackmagic Design Pty Ltd
+    Source   : Shipped with DaVinci Resolve, under LUT/Film Looks/
+               ("Rec709 Kodak 2383 D55/D60/D65.cube",
+                "Rec709 Fujifilm 3513DI D55/D60/D65.cube")
+
+    src/OpenRevelare.Core/Assets/Luts/Rec709 *.cube are these files, copied
+    unmodified into the luts/ folder of every build (the two D65 files are
+    additionally embedded in the OpenRevelare.Core assembly so projects written
+    before 2026-09-13 still resolve their :kodak-2383 / :fujifilm-3513di
+    sentinels). The two D65 files carry an added TITLE line; the lattice data
+    of all six is unmodified.
+
+    These are a third-party asset shipped alongside OpenRevelare, not a part of
+    it. OpenRevelare's own GPL-3.0 grant does not extend to them and could not:
+    the copyright is Blackmagic Design's. They are made available by Blackmagic
+    Design under the DaVinci Resolve licence terms, which do not grant a general
+    right of redistribution; anyone redistributing OpenRevelare — and especially
+    anyone doing so commercially — should satisfy themselves of their own
+    position, or delete src/OpenRevelare.Core/Assets/Luts/Rec709 *.cube and
+    rebuild. Everything except those six 胶片风格 entries works without them,
+    and the picker still accepts any .cube the user supplies.
+
+    "Kodak" and "2383" are trademarks of Eastman Kodak Company; "Fujifilm" and
+    "3513DI" are trademarks of FUJIFILM Corporation. Neither company is
+    affiliated with, nor endorses, OpenRevelare. The names identify which film
+    stock each LUT emulates, nothing more.
+
+-------------------------------------------------------------------------------
+
+The MIT License (referenced above)
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of this software and associated documentation files (the "Software"),
+    to deal in the Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, sublicense,
+    and/or sell copies of the Software, and to permit persons to whom the
+    Software is furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    DEALINGS IN THE SOFTWARE.
+
+-------------------------------------------------------------------------------
+
+METADATA READING
+
+  MetadataExtractor 2.9.3 — Drew Noakes and contributors; Imazen LLC
+    Apache License 2.0
+    https://github.com/drewnoakes/metadata-extractor-dotnet
+
+  XmpCore 6.1.10.1 — Drew Noakes and contributors; Adobe Systems Incorporated
+    BSD 3-Clause License (Adobe XMP Toolkit)
+    https://github.com/drewnoakes/xmp-core-dotnet
+
+  License texts accompany binaries in licenses/metadata/.
+
+-------------------------------------------------------------------------------
+
+HEIC EXPORT RUNTIME
+
+  libheif 1.21.2 — Dirk Farin and contributors (LGPL-3.0-or-later)
+    https://github.com/strukturag/libheif/releases/tag/v1.21.2
+    Source archive: https://github.com/strukturag/libheif/releases/download/v1.21.2/libheif-1.21.2.tar.gz
+
+  x265 4.1 — MulticoreWare and contributors (GPL-2.0-or-later)
+    https://bitbucket.org/multicoreware/x265_git/src/4.1/
+    Source archive: https://bitbucket.org/multicoreware/x265_git/get/4.1.tar.gz
+
+  These libraries are statically linked into OpenRevelare.Heif.Native, distributed
+  as a separate shared library. Source checksums, build instructions and the
+  x265 CMake policy adjustment are in packaging/heif/build.py and README.md.
+  Their license texts accompany binaries in licenses/heif/.
+
+-------------------------------------------------------------------------------
+
+ACKNOWLEDGEMENTS (no code incorporated)
+
+  Lensfun calibration database — Lensfun contributors (CC BY-SA 3.0 Unported)
+    https://github.com/lensfun/lensfun
+    Bundled unmodified XML database files in
+    src/OpenRevelare.Core/Assets/Lensfun/database.zip, used for offline lens
+    identification in the import dialog. No Lensfun library code is incorporated.
+    The pinned source revision and license are distributed in licenses/lensfun/.
+    https://creativecommons.org/licenses/by-sa/3.0/
+
+  LightSourceDecouple — Toshihiko-Lin, karasuyasabou (MIT)
+    https://github.com/karasuyasabou/LightSourceDecouple
+    The narrow-band RGB decoupling approach (Path A) originates here.
+
+  DiVERE — flipswitchingmonkey (MIT)
+    https://github.com/flipswitchingmonkey/DiVERE
+    Reference for the density-domain colour model.
+
+  darktable "negadoctor" module — Philippe Fremy and darktable contributors
+    darktable is distributed under GPL-3.0. OpenRevelare references only the
+    mathematical model (D_corr = D × wb_high + wb_offset) described by that
+    module. No source code from darktable has been copied or incorporated.
+
+  rawspeed camera colour matrices — rawspeed contributors (LGPL-2.1)
+    https://github.com/darktable-org/rawspeed
+    src/OpenRevelare.Core/CameraMatrixFallback.cs carries the per-camera
+    ColorMatrix values from rawspeed's cameras.xml, used when the bundled
+    LibRaw has no colorimetry for a body. These are the camera manufacturers'
+    published DNG ColorMatrix figures — the same data Adobe ships in DNG
+    Converter and LibRaw stores as cam_xyz — not rawspeed's own creative work,
+    and no rawspeed source code is incorporated. Regenerate with
+    docs/calibration/gen_fallback_table.py.

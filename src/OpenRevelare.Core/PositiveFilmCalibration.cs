@@ -1,0 +1,159 @@
+namespace OpenRevelare.Core;
+
+/// <summary>Capture corrections for a finished positive image; no film response is reconstructed.</summary>
+public static class PositiveFilmCalibration
+{
+    private static readonly double[,] WorkingToXyz = ColorPipeline.Working.ToXyz();
+    private static readonly float LumaR = (float)WorkingToXyz[1, 0];
+    private static readonly float LumaG = (float)WorkingToXyz[1, 1];
+    private static readonly float LumaB = (float)WorkingToXyz[1, 2];
+    private const float NearBlack = 0.002f;
+
+    private static float Luminance(float[] data, int i) =>
+        LumaR * data[i] + LumaG * data[i + 1] + LumaB * data[i + 2];
+
+    /// <summary>Render calibrated linear slide pixels for the available display range.</summary>
+    internal static void ApplyViewingMap(float[] data, FrameParams cal, float peak)
+    {
+        float exposure = (float)Math.Pow(2, cal.ExposureEv);
+        double[]? neutral = cal.SlideNeutralAutomatic && cal.SlideNeutralGains is { Length: 3 } gains
+            && gains.All(g => double.IsFinite(g) && g is >= .70 and <= 1.40) ? gains : null;
+        float filmBase = 0;
+        if (cal.PositiveBlackReferenceSet)
+        {
+            // Recover the native transmission stored by the picker and follow the same
+            // colour transforms as the image. The stored sample itself stays linear in meaning.
+            float[] sample = cal.DMaxPerChannel.Select(d => (float)Math.Pow(10, -d)).ToArray();
+            Apply(sample, cal);
+            if (InputTransform.ToWorking(cal.InputPrimaries, cal.InputWhitePoint) is { } matrix)
+                InputTransform.Apply(sample, matrix);
+            if (cal.Monochrome) Monochrome.FoldInPlace(sample);
+            if (neutral is not null)
+                for (int c = 0; c < 3; c++) sample[c] *= (float)neutral[c];
+            float level = Luminance(sample, 0);
+            if (level > NearBlack && level < 0.12f) filmBase = level;
+        }
+
+        // The toe follows viewing exposure and rejoins the identity below the midtones.
+        // A smoothstep in gain keeps both joins smooth and preserves the sample's chromaticity.
+        float toe = filmBase * exposure;
+        float toeEnd = MathF.Min(2f * filmBase, 0.18f) * exposure;
+        // A bright reference may include flare or exposed film. Taper its influence rather
+        // than making a bright patch near-black and crushing legitimate image shadows.
+        float strength = Math.Clamp((0.12f - filmBase) / 0.09f, 0, 1);
+        float baseGain = filmBase > 0 ? 1 - strength * (1 - NearBlack / filmBase) : 1f;
+        float knee = peak > 1f ? MathF.Max(1f, 0.85f * peak) : 0.85f * peak;
+        float headroom = peak - knee;
+        float amount = (float)Math.Clamp(cal.PositiveViewStrength, 0, 1);
+        ParallelSweep.OverPixels(data.Length / 3, (from, to) =>
+        {
+            for (int i = from; i < to; i += 3)
+            {
+                if (neutral is not null)
+                    for (int c = 0; c < 3; c++) data[i + c] *= (float)neutral[c];
+                float y = Luminance(data, i) * exposure;
+                float gain = 1f;
+                if (toe > 0 && y < toeEnd)
+                {
+                    float t = MathF.Max(0, (y - toe) / (toeEnd - toe));
+                    gain = baseGain + (1f - baseGain) * t * t * (3f - 2f * t);
+                }
+                float viewed = y * gain;
+                if (cal.PositiveView == PositiveViewingMode.ShadowEnhancement && viewed > 0 && viewed < .4f)
+                {
+                    float remaining = 1 - viewed / .4f;
+                    gain *= 1 + 1.8f * amount * remaining * remaining;
+                    viewed = y * gain;
+                }
+                if (cal.PositiveView == PositiveViewingMode.HighlightProtection && viewed > .55f * peak)
+                {
+                    float start = .55f * peak, range = peak - start;
+                    float excess = viewed - start;
+                    float protectedY = start + range * excess / (range + excess);
+                    gain *= 1 + amount * (protectedY / viewed - 1);
+                    viewed = y * gain;
+                }
+                if (viewed > knee)
+                {
+                    float excess = viewed - knee;
+                    float compressed = knee + headroom * (1f - headroom / (excess + headroom));
+                    gain = compressed / y;
+                }
+                gain *= exposure;
+                data[i] *= gain;
+                data[i + 1] *= gain;
+                data[i + 2] *= gain;
+            }
+        });
+    }
+
+    /// <summary>Conservative neutral evidence in camera-characterized linear slide RGB.
+    /// Agreement across brightness groups and spatial blocks rejects isolated pale objects.</summary>
+    public static double[]? EstimateNeutral(ImageBuffer positive, ExposureRegion? region)
+    {
+        var samples = new List<(double Y, double R, double B, int Block)>();
+        int valid = 0;
+        int step = Math.Max(1, (int)Math.Sqrt(positive.PixelCount / 45_000d));
+        for (int y = 0; y < positive.Height; y += step)
+        for (int x = 0; x < positive.Width; x += step)
+        {
+            if (region is { } area && !area.Contains((x + .5) / positive.Width, (y + .5) / positive.Height)) continue;
+            int i = (y * positive.Width + x) * 3;
+            double r = positive.Data[i], g = positive.Data[i + 1], b = positive.Data[i + 2];
+            if (!double.IsFinite(r + g + b) || Math.Min(r, Math.Min(g, b)) < .005
+                || Math.Max(r, Math.Max(g, b)) > .9) continue;
+            valid++;
+            double red = Math.Log(r / g), blue = Math.Log(b / g);
+            if (Math.Max(Math.Abs(red), Math.Max(Math.Abs(blue), Math.Abs(red - blue))) > .16) continue;
+            int block = Math.Min(2, y * 3 / positive.Height) * 3 + Math.Min(2, x * 3 / positive.Width);
+            samples.Add((r * LumaR + g * LumaG + b * LumaB, red, blue, block));
+        }
+        if (samples.Count < Math.Max(36, valid / 15) || samples.Select(s => s.Block).Distinct().Count() < 3) return null;
+        samples.Sort((a, b) => a.Y.CompareTo(b.Y));
+        int third = samples.Count / 3;
+        var low = samples.Take(third).ToArray();
+        var high = samples.TakeLast(third).ToArray();
+        if (high[0].Y < low[^1].Y * 1.4) return null;
+        static double Median(IEnumerable<double> values)
+        {
+            var sorted = values.Order().ToArray();
+            return sorted[sorted.Length / 2];
+        }
+        double lowRed = Median(low.Select(s => s.R)), highRed = Median(high.Select(s => s.R));
+        double lowBlue = Median(low.Select(s => s.B)), highBlue = Median(high.Select(s => s.B));
+        if (Math.Abs(lowRed - highRed) > .035 || Math.Abs(lowBlue - highBlue) > .035) return null;
+        double redCorrection = Math.Clamp(-.75 * (lowRed + highRed) / 2, -.10, .10);
+        double blueCorrection = Math.Clamp(-.75 * (lowBlue + highBlue) / 2, -.10, .10);
+        double centre = (redCorrection + blueCorrection) / 3;
+        return [Math.Exp(redCorrection - centre), Math.Exp(-centre), Math.Exp(blueCorrection - centre)];
+    }
+
+    public static void Apply(float[] data, FrameParams cal)
+    {
+        float[] whiteGains = cal.DMinPerChannel.Select(d => (float)Math.Pow(10.0, d)).ToArray();
+        void ToWorking(float[] values)
+        {
+            if (cal.SlideLight is { IsValid: true } reference)
+            {
+                for (int i = 0; i < values.Length; i++) values[i] *= (float)reference.Gains[i % 3];
+                if (cal.PositiveCameraToWorking is { } matrix)
+                    OutputRender.ApplyMatrix(values, matrix, ColorPipeline.Working, GamutMapping.PreserveExtended);
+            }
+            else if (cal.PositiveWhiteReferenceSet)
+            {
+                // The measured lamp replaces as-shot WB exactly once. All measurements remain
+                // camera-native; the same camera matrix still describes the corrected colours.
+                for (int i = 0; i < values.Length; i++)
+                    values[i] *= whiteGains[i % 3];
+                if (cal.PositiveCameraToWorking is { } matrix)
+                    OutputRender.ApplyMatrix(values, matrix, ColorPipeline.Working, GamutMapping.PreserveExtended);
+            }
+            else
+                NegativeView.Prepare(values, cal.UsePositiveCameraWhiteBalance ? cal.PositiveCameraWhiteBalance : null,
+                    cal.PositiveCameraToWorking);
+        }
+
+        ToWorking(data);
+        // Film-base density is not a sensor offset. Preserve its measured brightness and colour.
+    }
+}

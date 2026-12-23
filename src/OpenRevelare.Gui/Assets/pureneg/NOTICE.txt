@@ -1,0 +1,4 @@
+Filmglow identifies PURE Neg by name. No PURE Neg brand graphics are distributed.
+See licenses.txt for engine licenses and model provenance.
+https://github.com/easonzhangbin/PURENeg
+https://github.com/magholmes/film-dust

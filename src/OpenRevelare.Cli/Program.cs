@@ -1,0 +1,904 @@
+﻿using System.Diagnostics;
+using System.Globalization;
+using OpenRevelare.ColorManagement;
+using OpenRevelare.Core;
+
+// OpenRevelare (C# rewrite) — headless CLI.
+//
+// Reads a RAW/TIFF negative, runs the density-inversion pipeline, and writes a
+// normalized 16-bit TIFF/JPEG or an extended 32-bit float TIFF. Its main job now is
+// verification: the --print-* flags
+// below are what tools/parity compares against the frozen Python build.
+//
+//   OpenRevelare.Cli -i neg.tiff -o pos.tiff --input-srgb --color-space sRGB
+
+return args.FirstOrDefault() == "audit-input" ? InputAuditCommand.Run(args[1..]) : Run(args);
+
+static int Run(string[] args)
+{
+    var opts = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    var flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    for (int i = 0; i < args.Length; i++)
+    {
+        string a = args[i];
+        switch (a)
+        {
+            case "-i": case "--input": opts["input"] = Next(args, ref i, a); break;
+            case "-o": case "--output": opts["output"] = Next(args, ref i, a); break;
+            case "--input-srgb": flags.Add("input-srgb"); break;
+            case "--input-linear": flags.Add("input-linear"); break;
+            case "--monochrome": flags.Add("monochrome"); break;
+            case "--positive": flags.Add("positive"); break;
+            case "--intent": opts["intent"] = Next(args, ref i, a); break;
+            case "--compress": opts["compress"] = Next(args, ref i, a); break;
+            case "--bench": opts["bench"] = Next(args, ref i, a); break;
+            case "--decode-only": flags.Add("decode-only"); break;
+            case "--t-base": opts["t-base"] = Next(args, ref i, a); break;
+            case "--d-max": opts["d-max"] = Next(args, ref i, a); break;
+            case "--grade": opts["grade"] = Next(args, ref i, a); break;
+            case "--pivot": opts["pivot"] = Next(args, ref i, a); break;
+            case "--d-max-per-channel": opts["d-max-per-channel"] = Next(args, ref i, a); break;
+            case "--d-min-per-channel": opts["d-min-per-channel"] = Next(args, ref i, a); break;
+            case "--scan-exposure-ev": opts["scan-exposure-ev"] = Next(args, ref i, a); break;
+            case "--wb-gains": opts["wb-gains"] = Next(args, ref i, a); break;
+            case "--exposure": opts["exposure"] = Next(args, ref i, a); break;
+            case "--black": opts["black"] = Next(args, ref i, a); break;
+            case "--white": opts["white"] = Next(args, ref i, a); break;
+            case "--contrast": opts["contrast"] = Next(args, ref i, a); break;
+            case "--highlights": opts["highlights"] = Next(args, ref i, a); break;
+            case "--shadows": opts["shadows"] = Next(args, ref i, a); break;
+            case "--saturation": opts["saturation"] = Next(args, ref i, a); break;
+            case "--curve-m": opts["curve-m"] = Next(args, ref i, a); break;
+            case "--curve-r": opts["curve-r"] = Next(args, ref i, a); break;
+            case "--curve-g": opts["curve-g"] = Next(args, ref i, a); break;
+            case "--curve-b": opts["curve-b"] = Next(args, ref i, a); break;
+            case "--no-preserve-hue": flags.Add("no-preserve-hue"); break;
+            case "--crop": opts["crop"] = Next(args, ref i, a); break;
+            case "--rotate": opts["rotate"] = Next(args, ref i, a); break;
+            case "--quarter-turns": opts["quarter-turns"] = Next(args, ref i, a); break;
+            case "--flip-h": flags.Add("flip-h"); break;
+            case "--flip-v": flags.Add("flip-v"); break;
+            case "--heic-adaptive": flags.Add("heic-adaptive"); break;
+            case "--no-source-exif": flags.Add("no-source-exif"); break;
+            case "--quality": opts["quality"] = Next(args, ref i, a); break;
+            case "--distortion": opts["distortion"] = Next(args, ref i, a); break;
+            case "--vignette": opts["vignette"] = Next(args, ref i, a); break;
+            case "--vignette-falloff": opts["vignette-falloff"] = Next(args, ref i, a); break;
+            case "--lcc": opts["lcc"] = Next(args, ref i, a); break;
+            case "--lcc-linear": flags.Add("lcc-linear"); break;
+            case "--decouple-matrix": opts["decouple-matrix"] = Next(args, ref i, a); break;
+            case "--decouple-mode": opts["decouple-mode"] = Next(args, ref i, a); break;
+            case "--decouple-chroma-matrix": opts["decouple-chroma-matrix"] = Next(args, ref i, a); break;
+            case "--decouple-chroma-amp": opts["decouple-chroma-amp"] = Next(args, ref i, a); break;
+            case "--decouple-cal-r": opts["decouple-cal-r"] = Next(args, ref i, a); break;
+            case "--decouple-cal-g": opts["decouple-cal-g"] = Next(args, ref i, a); break;
+            case "--decouple-cal-b": opts["decouple-cal-b"] = Next(args, ref i, a); break;
+            case "--print-decouple-calib": flags.Add("print-decouple-calib"); break;
+            case "--fb-base-rect": opts["fb-base-rect"] = Next(args, ref i, a); break;
+            case "--fb-dmax-rect": opts["fb-dmax-rect"] = Next(args, ref i, a); break;
+            case "--fb-wb-rect": opts["fb-wb-rect"] = Next(args, ref i, a); break;
+            case "--fb-roll": opts["fb-roll"] = Next(args, ref i, a); break;
+            case "--fb-roll-values": opts["fb-roll-values"] = Next(args, ref i, a); break;
+            case "--fb-sprocket-threshold": opts["fb-sprocket-threshold"] = Next(args, ref i, a); break;
+            case "--print-film-base-calib": flags.Add("print-film-base-calib"); break;
+            case "--print-wb-calib": flags.Add("print-wb-calib"); break;
+            case "--print-trc-calib": flags.Add("print-trc-calib"); break;
+            case "--auto-wb": flags.Add("auto-wb"); break;
+            case "--install-deep-wb": flags.Add("install-deep-wb"); break;
+            case "--awb-model": opts["awb-model"] = Next(args, ref i, a); break;
+            case "--print-awb": flags.Add("print-awb"); break;
+            case "--dump-preinv": flags.Add("dump-preinv"); break;
+            case "--wb-target": opts["wb-target"] = Next(args, ref i, a); break;
+            case "--color-space": opts["color-space"] = Next(args, ref i, a); break;
+            case "--print-lut": opts["print-lut"] = Next(args, ref i, a); break;
+            case "--lut-output": opts["lut-output"] = Next(args, ref i, a); break;
+            case "--description": opts["description"] = Next(args, ref i, a); break;
+            case "--sprocket-35mm": flags.Add("sprocket-35mm"); break;
+            case "--sprocket": opts["sprocket"] = Next(args, ref i, a); break;
+            case "-h": case "--help": PrintUsage(); return 0;
+            default:
+                Console.Error.WriteLine($"unknown argument: {a}");
+                PrintUsage();
+                return 2;
+        }
+    }
+
+    if (flags.Contains("install-deep-wb"))
+    {
+        Console.WriteLine("Deep-WB by Mahmoud Afifi et al., CVPR 2020; CC BY-NC-SA 4.0 (non-commercial).\nhttps://creativecommons.org/licenses/by-nc-sa/4.0/");
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        try
+        {
+            OpenRevelare.DeepWb.Onnx.DeepWbModel.InstallAsync(cancellationToken: cancellation.Token).GetAwaiter().GetResult();
+            Console.WriteLine("Installed: " + OpenRevelare.DeepWb.Onnx.DeepWbModel.InstalledPath);
+            return 0;
+        }
+        catch (Exception ex) { Console.Error.WriteLine("Deep-WB installation failed: " + ex.Message); return 1; }
+        finally { Console.CancelKeyPress -= cancel; }
+    }
+
+    if (!opts.ContainsKey("input") || !opts.ContainsKey("output"))
+    {
+        Console.Error.WriteLine("error: --input and --output are required");
+        PrintUsage();
+        return 2;
+    }
+
+    TiffInputAssumption tiffInputAssumption;
+    try
+    {
+        tiffInputAssumption = TiffInputAssumptionPolicy.FromExplicitChoice(
+            flags.Contains("input-linear"),
+            flags.Contains("input-srgb"));
+    }
+    catch (ArgumentException ex)
+    {
+        Console.Error.WriteLine("error: " + ex.Message);
+        return 2;
+    }
+
+    var cal = new FrameParams
+    {
+        Monochrome = flags.Contains("monochrome"),
+        IsPositiveFilm = flags.Contains("positive")
+    };
+    if (opts.TryGetValue("t-base", out var tb)) cal.TBase = ParseTriple(tb);
+    // --grade / --pivot / --d-max / --scan-exposure-ev are accepted and ignored. The inversion
+    // is two endpoints and a constant output range now, so none of them names a parameter that
+    // still exists; kept as no-ops so existing parity scripts still run. --d-max in particular
+    // was the output range, which is FrameParams.OutputRange and no longer per-roll.
+    opts.Remove("grade"); opts.Remove("pivot");
+    opts.Remove("d-max"); opts.Remove("scan-exposure-ev");
+    if (opts.TryGetValue("d-max-per-channel", out var dmc)) cal.DMaxPerChannel = ParseTriple(dmc);
+    if (opts.TryGetValue("d-min-per-channel", out var dmn)) cal.DMinPerChannel = ParseTriple(dmn);
+    if (opts.TryGetValue("wb-gains", out var wg)) cal.WbGains = ParseTriple(wg);
+    if (opts.TryGetValue("exposure", out var exv)) cal.ExposureEv = ParseD(exv);
+    if (opts.TryGetValue("black", out var bk)) cal.BlackPoint = ParseD(bk);
+    if (opts.TryGetValue("white", out var wt)) cal.WhitePoint = ParseD(wt);
+    if (opts.TryGetValue("contrast", out var ct)) cal.Contrast = ParseD(ct);
+    if (opts.TryGetValue("highlights", out var hl)) cal.Highlights = ParseD(hl);
+    if (opts.TryGetValue("shadows", out var sd)) cal.Shadows = ParseD(sd);
+    if (opts.TryGetValue("saturation", out var sat)) cal.Saturation = ParseD(sat);
+    if (opts.TryGetValue("curve-m", out var cm2)) cal.CurvePointsM = ParseCurve(cm2);
+    if (opts.TryGetValue("curve-r", out var cr2)) cal.CurvePointsR = ParseCurve(cr2);
+    if (opts.TryGetValue("curve-g", out var cg2)) cal.CurvePointsG = ParseCurve(cg2);
+    if (opts.TryGetValue("curve-b", out var cb2)) cal.CurvePointsB = ParseCurve(cb2);
+    if (flags.Contains("no-preserve-hue")) cal.CurvePreserveHue = false;
+    if (opts.TryGetValue("crop", out var cp))
+    {
+        var q = ParseTriple4(cp);
+        cal.CropRect = (q[0], q[1], q[2], q[3]);
+    }
+    if (opts.TryGetValue("rotate", out var rot)) cal.Rotation = ParseD(rot);
+    if (opts.TryGetValue("quarter-turns", out var qt)) cal.QuarterTurns = int.Parse(qt);
+    if (flags.Contains("flip-h")) cal.FlipH = true;
+    if (flags.Contains("flip-v")) cal.FlipV = true;
+    if (opts.TryGetValue("distortion", out var dk)) cal.DistortionK1 = ParseD(dk);
+    if (opts.TryGetValue("vignette", out var vg)) cal.VignetteAmount = ParseD(vg);
+    if (opts.TryGetValue("vignette-falloff", out var vf)) cal.VignetteFalloff = ParseD(vf);
+    if (opts.TryGetValue("decouple-matrix", out var dcm)) cal.DecoupleMatrix = ParseMatrix3(dcm);
+    if (opts.TryGetValue("decouple-mode", out var dcmode))
+        cal.DecoupleMode = dcmode.Equals("density", StringComparison.OrdinalIgnoreCase)
+            ? DecoupleMode.Density : DecoupleMode.Linear;
+    if (opts.TryGetValue("decouple-chroma-matrix", out var dccm)) cal.DecoupleChromaMatrix = ParseMatrix3(dccm);
+    if (opts.TryGetValue("decouple-chroma-amp", out var dca)) cal.DecoupleChromaAmp = ParseTriple(dca);
+    if (opts.TryGetValue("sprocket", out var sp))
+    {
+        cal.SprocketEnabled = true;
+        cal.SprocketThreshold = ParseD(sp);
+    }
+    if (flags.Contains("sprocket-35mm"))
+    {
+        if (opts.ContainsKey("sprocket"))
+        {
+            Console.Error.WriteLine("Choose one sprocket mode: --sprocket-35mm or --sprocket.");
+            return 2;
+        }
+        cal.SprocketEnabled = true;
+        cal.SprocketAutomatic35mm = true;
+    }
+    cal.OutputIntent = opts.TryGetValue("intent", out var it) && it.Equals("none", StringComparison.OrdinalIgnoreCase)
+        ? OutputIntent.None
+        : OutputIntent.Basic;
+
+    // --color-space is a RENDER parameter now, not a post-conversion: it names the Cineon step-4
+    // target, so it must be set before the typed render runs — Stage 2 executes inside that space.
+    if (opts.TryGetValue("color-space", out var csName))
+    {
+        if (!ColorSpaces.All.TryGetValue(csName, out var target))
+        {
+            Console.Error.WriteLine($"unknown --color-space '{csName}'. known: "
+                + string.Join(", ", ColorSpaces.All.Keys));
+            return 2;
+        }
+        if (!OutputRender.IsDisplayReferred(target))
+        {
+            Console.Error.WriteLine($"--color-space '{csName}' is scene-referred; it is the "
+                + "working space, not an output space.");
+            return 2;
+        }
+        cal.OutputSpace = target.Name;
+    }
+
+    // --print-lut names a print-film cube applied between the inversion and the output space.
+    // Validated here rather than left to the render path, which deliberately degrades a bad LUT
+    // to pass-through: silently exporting an un-emulated file would be the wrong answer for a
+    // batch run that asked for one.
+    if (opts.TryGetValue("print-lut", out var lutPath))
+    {
+        try
+        {
+            CubeLut lut = PrintLuts.Validate(lutPath);
+            cal.PrintLut = lutPath;
+            // The contract (D-033): --lut-output declares what the cube emits, the way a Resolve
+            // user puts a colour space transform after it (the input is always Cineon). Omitted,
+            // the cube's own header decides; a cube that declares no output anywhere is refused by
+            // the render, so say so here where the operator can act on it.
+            if (opts.TryGetValue("lut-output", out var lutOut))
+            {
+                if (!Enum.TryParse(lutOut, ignoreCase: true, out LutOutputEncoding parsedOut) || !Enum.IsDefined(parsedOut) || parsedOut == LutOutputEncoding.Unknown)
+                    throw new ArgumentException($"--lut-output: unknown encoding '{lutOut}' (Rec709, DciP3, Srgb, Rec2020Pq).");
+                cal.PrintLutOutput = parsedOut.ToString();
+            }
+            LutContract contract = cal.LutContractFor(lut);
+            if (contract.Output == LutOutputEncoding.Unknown)
+                throw new ArgumentException("the cube's header declares no output colour space; pass --lut-output (Rec709, DciP3, Srgb, Rec2020Pq).");
+            // Say WHERE each half came from, not just what it is: "assumed" is the one case a
+            // batch operator can act on, by checking the cube before trusting a few hundred
+            // exports to it.
+            string inSource = lut.InputEncodingSource == LutInputEncodingSource.ConventionalDefault ? "assumed" : "header";
+            string outSource = !string.IsNullOrEmpty(cal.PrintLutOutput) ? "--lut-output" : "header";
+            Console.WriteLine(
+                $"print LUT: {lut.Title} ({lut.Size}^3, {contract.Input} in [{inSource}] -> {contract.Output} out [{outSource}])");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"--print-lut: {ex.Message}");
+            return 2;
+        }
+    }
+
+    try
+    {
+        cal.Validate();
+
+        if (opts.TryGetValue("lcc", out var lccPath))
+        {
+            // A RAW flat is camera-native RGB, while a TIFF flat may already have a camera
+            // matrix / ICC transform baked in.  A per-channel divide is meaningful only when
+            // both operands describe the same channels, so fail closed just like the GUI.
+            bool inputIsRaw = RawDecode.IsRawExtension(opts["input"]);
+            bool lccIsRaw = RawDecode.IsRawExtension(lccPath);
+            if (inputIsRaw != lccIsRaw)
+                throw new ArgumentException(inputIsRaw
+                    ? "--lcc: a RAW input requires a RAW flat-field reference; a TIFF flat may already be colour transformed."
+                    : "--lcc: a TIFF input requires a TIFF flat-field reference; a RAW flat is still camera-native RGB.");
+            cal.LccFlatField = Lcc.LoadFlatField(lccPath, flags.Contains("lcc-linear"));
+        }
+
+        // Path-A decouple calibration diagnostic: compute M_linear / M_density /
+        // chroma_amp / chroma_matrix from R/G/B cal frames (+ content = -i) and print.
+        if (flags.Contains("print-decouple-calib"))
+        {
+            ImageBuffer calR = LoadDiagnosticLinear(opts["decouple-cal-r"]);
+            ImageBuffer calG = LoadDiagnosticLinear(opts["decouple-cal-g"]);
+            ImageBuffer calB = LoadDiagnosticLinear(opts["decouple-cal-b"]);
+            ImageBuffer content = LoadDiagnosticLinear(opts["input"]);
+
+            // The production pipeline is LCC -> Path A.  These diagnostics are often used to
+            // generate the matrix that will later be installed in that pipeline, so measuring
+            // uncorrected frames here would calibrate a different optical domain.  Applying the
+            // same smooth field to all four buffers also makes both matrix alternatives and the
+            // content-derived chroma compensation obey the same ordering.
+            if (cal.LccFlatField is not null)
+            {
+                Lcc.Apply(calR.Data, calR.Width, calR.Height, cal.LccFlatField);
+                Lcc.Apply(calG.Data, calG.Width, calG.Height, cal.LccFlatField);
+                Lcc.Apply(calB.Data, calB.Width, calB.Height, cal.LccFlatField);
+                Lcc.Apply(content.Data, content.Width, content.Height, cal.LccFlatField);
+            }
+
+            double[,] mLin = DecoupleCalibration.ComputeDecoupleMatrix(calR, calG, calB);
+            double[,] mDen = DecoupleCalibration.ComputeDensityMatrix(calR, calG, calB);
+
+            ImageBuffer post = DecoupleCalibration.ApplyMatrixClip(content, mLin);
+            double[] amp = DecoupleCalibration.ChromaAmplificationPerChannel(content, post);
+            double[,] cMat = DecoupleCalibration.ChromaAxisCompensationMatrix(content, post);
+
+            Console.WriteLine("M_linear " + Fmt9(mLin));
+            Console.WriteLine("M_density " + Fmt9(mDen));
+            Console.WriteLine("chroma_amp " + string.Join(",", amp.Select(x => x.ToString("R", CultureInfo.InvariantCulture))));
+            Console.WriteLine("chroma_matrix " + Fmt9(cMat));
+
+            var pd = DecoupleCalibration.ComputeDecoupleParams(mDen, content);
+            Console.WriteLine("params_density " + Fmt3(new[] { pd.Alpha, pd.ChromaAmp }));
+            var pl = DecoupleCalibration.ComputeDecoupleParamsLinear(mLin, content);
+            Console.WriteLine("params_linear " + Fmt3(new[] { pl.Alpha, pl.ChromaAmp }));
+            Console.WriteLine("params_linear_amp " + Fmt3(pl.AmpPerChannel));
+
+            // Content-based R/G/B assignment: argmax over each file's centre-ROI mean.
+            // Fed the cal frames in R,G,B order, so a correct identify returns 0,1,2.
+            var (ir, ig, ib) = DecoupleCalibration.IdentifyRgbIndices(
+                new[] { DecoupleCalibration.RoiMean(calR), DecoupleCalibration.RoiMean(calG),
+                        DecoupleCalibration.RoiMean(calB) });
+            Console.WriteLine("identify_rgb " + Fmt3(new double[] { ir, ig, ib }));
+            return 0;
+        }
+
+        // Transfer-function diagnostic. Probes the TRCs on an exact ramp rather than
+        // through an exported file: AdobeRGB's power curve is so steep near 0 that ONE
+        // linear 16-bit LSB is ~137 encoded levels, so a file-level comparison drowns the
+        // TRC in the input's own quantisation and can prove nothing.
+        if (flags.Contains("print-trc-calib"))
+        {
+            const int N = 4096;
+            var probe = new float[N];
+            for (int k = 0; k < N; k++) probe[k] = k / (N - 1.0f);
+
+            var adobe = (float[])probe.Clone();
+            Srgb.ApplyAdobeRgbInPlace(adobe);
+            var srgbEnc = (float[])probe.Clone();
+            Srgb.ApplyForwardInPlace(srgbEnc);
+            var linear = (float[])probe.Clone();
+            Srgb.ApplyInverseInPlace(linear);
+
+            Console.WriteLine("trc_adobe " + string.Join(",", adobe.Select(x => x.ToString("R", CultureInfo.InvariantCulture))));
+            Console.WriteLine("trc_srgb " + string.Join(",", srgbEnc.Select(x => x.ToString("R", CultureInfo.InvariantCulture))));
+            Console.WriteLine("trc_srgb_inv " + string.Join(",", linear.Select(x => x.ToString("R", CultureInfo.InvariantCulture))));
+            return 0;
+        }
+
+        // Deep-WB (ONNX) diagnostic: run the REAL net through the same iterative affine
+        // solve the stub is parity-tested against. Not bit-comparable with Python (the net
+        // depends on the onnxruntime build and the pre-resize on PIL vs ImageSharp); the
+        // bar is that the converged wb_high lands in the same ballpark — see ref_awb.py.
+        if (flags.Contains("print-awb"))
+        {
+            ImageBuffer srgb = TiffIO.LoadTiff(opts["input"], inputIsSrgb: false);
+            using var onnx = new OpenRevelare.DeepWb.Onnx.OnnxDeepWbCorrector(
+                opts.TryGetValue("awb-model", out var mp) ? mp : null);
+
+            var (inp, outp) = onnx.CorrectOnce(srgb);
+            Console.WriteLine("resized " + Fmt3(new double[] { inp.Width, inp.Height }));
+            Console.WriteLine("net_in_mean " + Fmt3(MeanPixels(inp)));
+            Console.WriteLine("net_out_mean " + Fmt3(MeanPixels(outp)));
+
+            var g = onnx.AutoWbGains(srgb);
+            Console.WriteLine("auto_gains " + Fmt3(g.Gains));
+            Console.WriteLine("auto_converged " + Fmt1(g.Converged ? 1 : 0));
+
+            var ai = WhiteBalance.AutoWbAffineIterative(srgb, onnx, 1.0, 0.0, FrameParams.OutputRange);
+            Console.WriteLine("affine_iter_high " + Fmt3(ai.WbHigh));
+            Console.WriteLine("affine_iter_offset " + Fmt3(ai.WbOffset));
+            Console.WriteLine("affine_iter_flags " + Fmt3(new double[] { ai.Converged ? 1 : 0, ReasonCode(ai.Reason) }));
+            return 0;
+        }
+
+        // white_balance.py diagnostic: the runtime-independent half — density round-trip,
+        // affine solve, and the full iterative loop driven by GreyWorldCorrector (the same
+        // deterministic stub tools/parity/ref_wb.py monkeypatches in, so the loop's
+        // composition / gm-normalisation / plateau logic is verifiable without ONNX).
+        if (flags.Contains("print-wb-calib"))
+        {
+            ImageBuffer inSrgb = LoadDiagnosticLinear(opts["input"]);
+            ImageBuffer targetSrgb = LoadDiagnosticLinear(opts["wb-target"]);
+            double grade = 1.0, pivot = 0.0, dMax = FrameParams.OutputRange;
+            double cgrade = grade;   // the retired chroma split; kept neutral for the harness
+            double[] ccs = cal.ChromaChannelScale;
+
+            double[][] dSimple = WhiteBalance.SrgbToPreStep4Density(inSrgb, grade, pivot, dMax);
+            double[][] dChroma = WhiteBalance.SrgbToPreStep4Density(inSrgb, grade, pivot, dMax, cgrade, ccs);
+            Console.WriteLine("d_simple_mean " + Fmt3(MeanRows(dSimple)));
+            Console.WriteLine("d_chroma_mean " + Fmt3(MeanRows(dChroma)));
+
+            // Round-trip both paths back to sRGB: exercises PreStep4DensityToSrgb.
+            ImageBuffer rtS = WhiteBalance.PreStep4DensityToSrgb(dSimple, inSrgb.Width, inSrgb.Height, grade, pivot, dMax);
+            ImageBuffer rtC = WhiteBalance.PreStep4DensityToSrgb(dChroma, inSrgb.Width, inSrgb.Height, grade, pivot, dMax, cgrade, ccs);
+            Console.WriteLine("roundtrip_simple_mean " + Fmt3(MeanPixels(rtS)));
+            Console.WriteLine("roundtrip_chroma_mean " + Fmt3(MeanPixels(rtC)));
+
+            var s1 = WhiteBalance.SolveWbAffineFromPositive(inSrgb, targetSrgb, grade, pivot, dMax);
+            Console.WriteLine("affine_high " + Fmt3(s1.WbHigh));
+            Console.WriteLine("affine_offset " + Fmt3(s1.WbOffset));
+            Console.WriteLine("affine_ok " + Fmt1(s1.Ok ? 1 : 0));
+
+            var s2 = WhiteBalance.SolveWbAffineFromPositive(inSrgb, targetSrgb, grade, pivot, dMax, cgrade, ccs);
+            Console.WriteLine("affine_chroma_high " + Fmt3(s2.WbHigh));
+            Console.WriteLine("affine_chroma_offset " + Fmt3(s2.WbOffset));
+            Console.WriteLine("affine_chroma_ok " + Fmt1(s2.Ok ? 1 : 0));
+
+            var corrector = new GreyWorldCorrector();
+            var it1 = WhiteBalance.AutoWbAffineIterative(inSrgb, corrector, grade, pivot, dMax);
+            Console.WriteLine("iter_high " + Fmt3(it1.WbHigh));
+            Console.WriteLine("iter_offset " + Fmt3(it1.WbOffset));
+            Console.WriteLine("iter_flags " + Fmt3(new double[] { it1.Converged ? 1 : 0, ReasonCode(it1.Reason) }));
+
+            var it2 = WhiteBalance.AutoWbAffineIterative(inSrgb, corrector, grade, pivot, dMax,
+                                                         wbOffsetEnabled: true);
+            Console.WriteLine("iter_off_high " + Fmt3(it2.WbHigh));
+            Console.WriteLine("iter_off_offset " + Fmt3(it2.WbOffset));
+            Console.WriteLine("iter_off_flags " + Fmt3(new double[] { it2.Converged ? 1 : 0, ReasonCode(it2.Reason) }));
+
+            Console.WriteLine("gains_mean " + Fmt3(MeanPixels(WhiteBalance.ApplyWbGains(inSrgb, new[] { 1.1, 0.95, 1.3 }))));
+            return 0;
+        }
+
+        // film_base.py diagnostic: sample T_base / D_max / wb_offset / wb_high from
+        // rects on -i, and optionally T_base across a roll. Sampling order below is
+        // the mandated one (offset before high) — see FilmBase's class remarks.
+        if (flags.Contains("print-film-base-calib"))
+        {
+            ImageBuffer content = LoadDiagnosticLinear(opts["input"]);
+            ImageBuffer measuredContent = content;
+            if (flags.Contains("monochrome"))
+            {
+                measuredContent = new ImageBuffer(
+                    content.Width, content.Height, (float[])content.Data.Clone())
+                    .InheritSourceFrom(content);
+                OpenRevelare.Core.Monochrome.FoldInPlace(measuredContent.Data);
+            }
+            double[]? tBase = null;
+
+            if (opts.TryGetValue("fb-base-rect", out var br))
+            {
+                tBase = FilmBase.SampleTBase(measuredContent, ParseRect(br));
+                Console.WriteLine("t_base " + Fmt3(tBase));
+            }
+            if (opts.TryGetValue("fb-roll", out var roll))
+            {
+                var frames = roll.Split(';', StringSplitOptions.RemoveEmptyEntries).Select(LoadDiagnosticLinear).ToList();
+                bool pathAValues = false;
+                List<ImageBuffer>? vals = null;
+                if (opts.TryGetValue("fb-roll-values", out var rv))
+                {
+                    pathAValues = true;
+                    vals = rv.Split(';', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(LoadDiagnosticLinear).ToList();
+                }
+                if (flags.Contains("monochrome"))
+                {
+                    // Match the GUI's two-buffer contract: board/dark masks stay in the raw
+                    // input domain, while measured values are folded to the single silver-image
+                    // signal after any caller-supplied linear optical / Path-A correction.
+                    IReadOnlyList<ImageBuffer> sources = vals ?? frames;
+                    vals = sources.Select(source =>
+                    {
+                        var folded = new ImageBuffer(
+                            source.Width, source.Height, (float[])source.Data.Clone())
+                            .InheritSourceFrom(source);
+                        OpenRevelare.Core.Monochrome.FoldInPlace(folded.Data);
+                        return folded;
+                    }).ToList();
+                }
+                if (frames.Count == 0 || vals is { Count: 0 })
+                {
+                    Console.Error.WriteLine("fb-roll requires at least one decodable frame");
+                    return 2;
+                }
+                double? thr = opts.TryGetValue("fb-sprocket-threshold", out var ft) ? ParseD(ft) : null;
+                // ⚠ Both t_base_roll lines are NO LONGER a Python parity check: the per-frame
+                // pick is now co-sited (one physical patch supplies all three channels), which
+                // the reference's three independent per-channel percentiles are not. Treat them
+                // as regression baselines against a previous OpenRevelare build instead — the
+                // reasoning is on FilmBase.EstimateTBaseFromRoll.
+                FilmBaseEstimate baseEstimate =
+                    FilmBase.EstimateTBaseFromRollDetailed(
+                        frames, thr, vals, allowNeutralCarrier: flags.Contains("monochrome") || flags.Contains("positive"));
+                Console.WriteLine("t_base_roll " + Fmt3(baseEstimate.TBase));
+                Console.WriteLine("t_base_roll_evidence " + FormatEvidence(baseEstimate.Evidence));
+                Console.WriteLine("t_base_roll_confidence " + Fmt1(baseEstimate.Confidence));
+                Console.WriteLine($"t_base_roll_support {baseEstimate.SupportingFrames}/{baseEstimate.TotalFrames}");
+                Console.WriteLine("t_base_roll_log_dispersion " + Fmt1(baseEstimate.LogDispersion));
+                Console.WriteLine("t_base_roll_quantization_risk " + Bool01(baseEstimate.QuantizationRisk));
+
+                // D_max is unavailable in an unattended scan.  Report the scene-derived proxy
+                // explicitly instead of letting a bare triple masquerade as a physical endpoint.
+                // Values stay in the post-decouple domain while luma masks remain co-sited in the
+                // original frames, matching automatic roll analysis in the GUI.
+                IReadOnlyList<ImageBuffer> endpointValues = vals ?? frames;
+                HighlightEndpointEstimate? highlight =
+                    FilmBase.DetectDMaxPerChannelFromRollDetailed(
+                        endpointValues, baseEstimate.TBase, masks: frames,
+                        sprocketThreshold: thr,
+                        protectIndependentChannelExtrema: !pathAValues);
+                if (highlight is not null)
+                {
+                    Console.WriteLine("highlight_proxy_endpoint " + Fmt3(highlight.Density));
+                    Console.WriteLine("highlight_proxy_confidence " + Fmt1(highlight.Confidence));
+                    Console.WriteLine($"highlight_proxy_candidates {highlight.CandidateFrames}/{highlight.TotalFrames}");
+                    Console.WriteLine("highlight_proxy_effective_frames " + Fmt1(highlight.EffectiveFrames));
+                    Console.WriteLine("highlight_proxy_representative_frame " + Fmt1(highlight.RepresentativeFrame));
+                    Console.WriteLine("highlight_proxy_log_chroma_dispersion " + Fmt1(highlight.LogChromaDispersion));
+                    Console.WriteLine("highlight_proxy_headroom_percentile " + Fmt1(highlight.HeadroomPercentile));
+                    Console.WriteLine("highlight_proxy_clipping_risk " + Bool01(highlight.ClippingRisk));
+                    Console.WriteLine("highlight_proxy_quantization_risk " + Bool01(highlight.QuantizationRisk));
+                }
+                else
+                {
+                    Console.WriteLine("highlight_proxy_unavailable 1");
+                }
+                // No threshold → the pure-brightness branch (p99.99). Keep the same value
+                // domain as the evidence-aware result; only the mask decision changes.
+                Console.WriteLine("t_base_roll_nomask " + Fmt3(
+                    FilmBase.EstimateTBaseFromRoll(frames, valueImages: vals)));
+
+                // Per-frame histogram estimators (sprocket.py), then [FB-AUTO] auto-WB.
+                Console.WriteLine("sprocket_threshold " +
+                    Fmt3(frames.Select(Sprocket.EstimateSprocketThreshold).ToArray()));
+                Console.WriteLine("dark_valley " +
+                    Fmt3(frames.Select(Sprocket.EstimateDarkValley).ToArray()));
+                Console.WriteLine("board_level " +
+                    Fmt3(frames.Select(f2 => Sprocket.MeasureBoardAndFilmbase(f2).BoardLevel).ToArray()));
+                Console.WriteLine("filmbase_hi " +
+                    Fmt3(frames.Select(f2 => Sprocket.MeasureBoardAndFilmbase(f2).FilmbaseHighlight).ToArray()));
+                Console.WriteLine("brightest_frame " + Fmt1(Sprocket.BrightestFilmbaseFrame(frames)));
+
+                if (tBase != null)
+                {
+                    Console.WriteLine("auto_wb_high " +
+                        Fmt3(FilmBase.AutoWbHighFromRoll(frames, tBase, thr, vals)));
+                    Console.WriteLine("auto_wb_high_nomask " +
+                        Fmt3(FilmBase.AutoWbHighFromRoll(
+                            frames, tBase, sprocketThreshold: null, valueImages: vals)));
+                }
+            }
+            if (tBase != null)
+            {
+                double[] tbase = tBase;
+                var tNorm = new ImageBuffer(measuredContent.Width, measuredContent.Height);
+                for (int p = 0; p < measuredContent.PixelCount; p++)
+                    for (int c = 0; c < 3; c++)
+                        tNorm.Data[p * 3 + c] = (float)(measuredContent.Data[p * 3 + c] / Math.Max(tbase[c], 1e-10));
+                Console.WriteLine("d_max_detect " + Fmt1(FilmBase.DetectDMax(tNorm)));
+
+                if (opts.TryGetValue("fb-dmax-rect", out var dr))
+                    Console.WriteLine("d_max_rect " + Fmt1(FilmBase.SampleDMaxFromRect(measuredContent, ParseRect(dr), tbase)));
+                if (opts.TryGetValue("fb-wb-rect", out var wr))
+                {
+                    var rect = ParseRect(wr);
+                    // Both ends of the rect, each as three absolute densities. The old
+                    // wb_high_solo key is gone with the solve it exercised: wb_high was a
+                    // multiplier solved AGAINST wb_offset, so it needed a second offset-free
+                    // call to cover the unpaired branch. Two independent measurements have no
+                    // such branch — sampling either end alone gives the same numbers.
+                    Console.WriteLine("wb_offset " + Fmt3(FilmBase.SampleWbOffsetFromRect(measuredContent, rect, tbase)));
+                    Console.WriteLine("wb_high " + Fmt3(FilmBase.SampleWbHighFromRect(measuredContent, rect, tbase)));
+                }
+            }
+            return 0;
+        }
+
+        // Dump the pre-inversion chain only (distortion -> lcc -> vignette), so a
+        // pre-inversion operator can be compared in the LINEAR domain. The inversion
+        // amplifies sub-LSB pre-inversion differences to 13-40 LSB in the highlights, so a
+        // full-chain max says NOTHING about whether such an operator is correct — the
+        // isolated linear-domain diff is the only real verdict (HANDOFF §4). Kept as a
+        // permanent flag rather than the throwaway branch §4 suggests: it has been needed
+        // twice now (B batch, then distortion), and re-adding it each time invites getting
+        // the stage order subtly wrong.
+        if (flags.Contains("dump-preinv"))
+        {
+            if (tiffInputAssumption == TiffInputAssumption.Linear)
+                throw new ArgumentException(
+                    "--input-linear cannot be combined with --dump-preinv; this diagnostic preserves the frozen legacy TIFF decoder. Use the normal managed-v2 route for an explicit linear admission.");
+            ImageBuffer pre = TiffIO.LoadTiff(opts["input"], flags.Contains("input-srgb"));
+            if (cal.DistortionK1 != 0.0) pre = LensCorrections.ApplyDistortion(pre, cal.DistortionK1);
+            if (cal.LccFlatField is not null) Lcc.Apply(pre.Data, pre.Width, pre.Height, cal.LccFlatField);
+            if (cal.VignetteAmount != 0.0)
+                LensCorrections.ApplyVignette(pre.Data, pre.Width, pre.Height, cal.VignetteAmount, cal.VignetteFalloff);
+            TiffIO.ExportTiff16(pre, opts["output"], TiffIO.CompressionMode.None);
+            Console.WriteLine($"wrote pre-inversion dump {opts["output"]}");
+            return 0;
+        }
+
+        // Decode-only is an explicit diagnostic dump, not a rendered/exported image. Preserve the
+        // frozen camera-native / legacy TIFF numbers and deliberately do not attach an ICC profile.
+        if (flags.Contains("decode-only"))
+        {
+            if (tiffInputAssumption == TiffInputAssumption.Linear)
+                throw new ArgumentException(
+                    "--input-linear cannot be combined with --decode-only; this diagnostic preserves the frozen legacy TIFF decoder. Use the normal managed-v2 route for an explicit linear admission.");
+            var decodeTimer = Stopwatch.StartNew();
+            bool rawDiagnostic = RawDecode.IsRawExtension(opts["input"]);
+            ImageBuffer decoded = LoadDiagnosticInput(
+                opts["input"], flags.Contains("input-srgb"));
+            Console.WriteLine($"loaded {(rawDiagnostic ? "RAW" : "TIFF")} {decoded.Width}×{decoded.Height} "
+                            + $"({decoded.PixelCount / 1e6:F1} MP) in {decodeTimer.Elapsed.TotalMilliseconds:F1} ms");
+            TiffIO.ExportTiff16(decoded, opts["output"], TiffIO.CompressionMode.None);
+            Console.WriteLine($"wrote decoded linear {opts["output"]}");
+            return 0;
+        }
+
+        // The CLI owns exactly one CMM for the complete managed-v2 input -> render -> export
+        // transaction. The typed helper below is also the static seam that keeps this route on
+        // the same Core boundary as the GUI; there is no profile-name/untagged wide-gamut route.
+        using var colorManagement = new LittleCmsEngine();
+        var sw = Stopwatch.StartNew();
+        bool isRaw = RawDecode.IsRawExtension(opts["input"]);
+        WorkingFrame working = ManagedCliPipeline.LoadWorking(
+            opts["input"], tiffInputAssumption, colorManagement);
+        double tLoad = sw.Elapsed.TotalMilliseconds;
+        Console.WriteLine($"loaded {(isRaw ? "RAW" : "TIFF")} {working.Pixels.Width}×{working.Pixels.Height} "
+                        + $"({working.Pixels.PixelCount / 1e6:F1} MP) in {tLoad:F1} ms");
+
+        RenderedFrame rendered;
+        if (opts.TryGetValue("bench", out var bn) && int.TryParse(bn, out int iters) && iters > 0)
+        {
+            // Warm-up (JIT + first-touch), then N timed in-process runs; report min/median.
+            rendered = ManagedCliPipeline.Render(working, cal, colorManagement);
+            var times = new double[iters];
+            for (int k = 0; k < iters; k++)
+            {
+                var s = Stopwatch.StartNew();
+                rendered = ManagedCliPipeline.Render(working, cal, colorManagement);
+                times[k] = s.Elapsed.TotalMilliseconds;
+            }
+            Array.Sort(times);
+            double median = times[iters / 2];
+            Console.WriteLine($"process x{iters}: min {times[0]:F1} ms | median {median:F1} ms | max {times[iters - 1]:F1} ms");
+        }
+        else
+        {
+            sw.Restart();
+            rendered = ManagedCliPipeline.Render(working, cal, colorManagement);
+            Console.WriteLine($"processed in {sw.Elapsed.TotalMilliseconds:F1} ms");
+        }
+
+        var compress = opts.TryGetValue("compress", out var cv)
+            ? cv.ToLowerInvariant() switch
+            {
+                "none" => TiffIO.CompressionMode.None,
+                "deflate" => TiffIO.CompressionMode.Deflate,
+                _ => TiffIO.CompressionMode.Lzw,
+            }
+            : TiffIO.CompressionMode.Lzw;
+
+        sw.Restart();
+        string outPath = opts["output"];
+        string ext = Path.GetExtension(outPath).ToLowerInvariant();
+        opts.TryGetValue("description", out var desc);
+        SourceExif? sourceExif = flags.Contains("no-source-exif") ? null : SourceExif.Read(opts["input"]);
+        if (ext is ".jpg" or ".jpeg")
+        {
+            int quality = opts.TryGetValue("quality", out var qv) ? int.Parse(qv) : 95;
+            ManagedCliPipeline.ExportJpeg(rendered, outPath, quality, desc, sourceExif);
+            Console.WriteLine($"wrote {outPath} (JPEG q{quality}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
+        }
+        else if (ext is ".heic" or ".heif")
+        {
+            int quality = opts.TryGetValue("quality", out var hq) ? int.Parse(hq) : 90;
+            if (rendered.Encoding.Range == NumericRange.Extended && flags.Contains("heic-adaptive"))
+            {
+                var baseSpace = ColorSpaces.Srgb;
+                var sdrBase = Pipeline.RenderSdrRendition(working, cal, ManagedCliPipeline.PipelineVersion,
+                    colorManagement, baseSpace);
+                sdrBase = HdrGainMap.ColourMatchedSdrBase(sdrBase, rendered, baseSpace);
+                HeicIO.ExportGainMapHeic(sdrBase, rendered, baseSpace, cal.ResolvedOutputTarget,
+                    outPath, quality, sourceExif: sourceExif);
+            }
+            else HeicIO.ExportHeic(rendered, outPath, quality, sourceExif: sourceExif);
+            Console.WriteLine($"wrote {outPath} (10-bit HEIC q{quality}) in {sw.Elapsed.TotalMilliseconds:F1} ms");
+        }
+        else
+        {
+            ManagedCliPipeline.ExportTiff(rendered, outPath, compress, desc, sourceExif);
+            string sampleStorage = rendered.Encoding.Range == NumericRange.Extended
+                ? "32-bit float"
+                : "16-bit unsigned";
+            Console.WriteLine($"wrote {outPath} (TIFF {sampleStorage}, {compress}, " +
+                            $"exact ICC {rendered.OutputProfile.Description}) "
+                            + $"in {sw.Elapsed.TotalMilliseconds:F1} ms");
+        }
+        if (opts.ContainsKey("bench"))
+        {
+            using var process = Process.GetCurrentProcess();
+            Console.WriteLine($"peak working set: {process.PeakWorkingSet64 / 1048576.0:F1} MiB");
+        }
+        return 0;
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"error: {ex.Message}");
+        return 1;
+    }
+}
+
+// Diagnostics and calibration probes intentionally consume naked legacy pixels: their output is
+// a numeric parity signature or an explicitly unprofiled dump, never a standard image export.
+static ImageBuffer LoadDiagnosticLinear(string path) => LoadDiagnosticInput(path, inputIsSrgb: false);
+
+static ImageBuffer LoadDiagnosticInput(string path, bool inputIsSrgb)
+    => RawDecode.IsRawExtension(path) ? RawDecode.DecodeRaw(path) : TiffIO.LoadTiff(path, inputIsSrgb);
+
+// '' → 0, 'guard' → 1, 'maxiter' → 2 (compare_calib.py compares numbers, not strings).
+static double ReasonCode(string reason) => reason switch { "" => 0, "guard" => 1, _ => 2 };
+
+// Per-channel mean of an (N,3) density array / an image — compact parity signatures for
+// arrays too big to print in full.
+static double[] MeanRows(double[][] rows)
+{
+    var s = new double[3];
+    foreach (var r in rows) { s[0] += r[0]; s[1] += r[1]; s[2] += r[2]; }
+    return new[] { s[0] / rows.Length, s[1] / rows.Length, s[2] / rows.Length };
+}
+
+static double[] MeanPixels(ImageBuffer img)
+{
+    var s = new double[3];
+    for (int p = 0; p < img.PixelCount; p++)
+        for (int c = 0; c < 3; c++) s[c] += img.Data[p * 3 + c];
+    return new[] { s[0] / img.PixelCount, s[1] / img.PixelCount, s[2] / img.PixelCount };
+}
+
+// Normalised sampling rect "x,y,w,h" → tuple.
+static (double X, double Y, double W, double H) ParseRect(string s)
+{
+    var q = ParseTriple4(s);
+    return (q[0], q[1], q[2], q[3]);
+}
+
+static string Fmt3(double[] v) => string.Join(",", v.Select(x => x.ToString("R", CultureInfo.InvariantCulture)));
+
+static string Fmt1(double v) => v.ToString("R", CultureInfo.InvariantCulture);
+
+static string Bool01(bool value) => value ? "1" : "0";
+
+static string FormatEvidence(FilmBaseEvidence evidence) => evidence switch
+{
+    FilmBaseEvidence.PhysicalMode => "physical_mode",
+    FilmBaseEvidence.PhysicalEdgeSliver => "physical_edge_sliver",
+    _ => "content_inference",
+};
+
+// Row-major 3×3 → "m00,m01,...,m22" round-trippable doubles.
+static string Fmt9(double[,] m)
+{
+    var sb = new System.Text.StringBuilder();
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+        {
+            if (r + c > 0) sb.Append(',');
+            sb.Append(m[r, c].ToString("R", CultureInfo.InvariantCulture));
+        }
+    return sb.ToString();
+}
+
+static string Next(string[] args, ref int i, string flag)
+{
+    if (i + 1 >= args.Length) throw new ArgumentException($"missing value for {flag}");
+    return args[++i];
+}
+
+static double ParseD(string s) => double.Parse(s, CultureInfo.InvariantCulture);
+
+static double[] ParseTriple(string s)
+{
+    var parts = s.Split(',');
+    if (parts.Length != 3) throw new ArgumentException($"expected 3 comma-separated numbers, got {parts.Length}");
+    return new[] { ParseD(parts[0].Trim()), ParseD(parts[1].Trim()), ParseD(parts[2].Trim()) };
+}
+
+// 3×3 row-major matrix: "m00,m01,m02,m10,m11,m12,m20,m21,m22" → double[3,3].
+static double[,] ParseMatrix3(string s)
+{
+    var parts = s.Split(',');
+    if (parts.Length != 9) throw new ArgumentException($"expected 9 comma-separated numbers, got {parts.Length}");
+    var m = new double[3, 3];
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            m[r, c] = ParseD(parts[r * 3 + c].Trim());
+    return m;
+}
+
+static double[] ParseTriple4(string s)
+{
+    var parts = s.Split(',');
+    if (parts.Length != 4) throw new ArgumentException($"expected 4 comma-separated numbers, got {parts.Length}");
+    return new[] { ParseD(parts[0].Trim()), ParseD(parts[1].Trim()), ParseD(parts[2].Trim()), ParseD(parts[3].Trim()) };
+}
+
+// Curve control points: "x1,y1;x2,y2;..." → list of (x,y).
+static List<(double X, double Y)> ParseCurve(string s)
+{
+    var pts = new List<(double, double)>();
+    foreach (var pair in s.Split(';', StringSplitOptions.RemoveEmptyEntries))
+    {
+        var xy = pair.Split(',');
+        if (xy.Length != 2) throw new ArgumentException($"bad curve point '{pair}' (want x,y)");
+        pts.Add((ParseD(xy[0].Trim()), ParseD(xy[1].Trim())));
+    }
+    return pts;
+}
+
+static void PrintUsage()
+{
+    Console.WriteLine(
+        "Usage: OpenRevelare.Cli -i <in.tiff> -o <out.tiff> [options]\n" +
+        "  audit-input --input FILE_OR_FOLDER --output REPORT.json [--compare-full] [--repeat 3] [--workers 1]\n" +
+        "  --install-deep-wb          install optional CC BY-NC-SA 4.0 model (non-commercial); no input/output needed\n" +
+        "  --awb-model <path>         use an offline model for --print-awb\n" +
+        "  -i, --input <path>          input negative TIFF (RGB uint8/uint16/float32)\n" +
+        "  -o, --output <path>         output TIFF, JPEG, or HEIC (.heic/.heif)\n" +
+        "  --heic-adaptive            ISO gain-map HDR HEIC instead of direct PQ\n" +
+        "  --no-source-exif           omit source capture EXIF (preserved by default)\n" +
+        "  --quality <1-100>           JPEG/HEIC quality (defaults: JPEG 95, HEIC 90)\n" +
+        "  --input-linear              OVERRIDE the detected untagged/unusable-ICC input:\n" +
+        "                              samples are linear\n" +
+        "  --input-srgb                OVERRIDE it with the exact sRGB profile\n" +
+        "                              (mutually exclusive, both optional; omitting them detects\n" +
+        "                              from SampleFormat / TIFF 6.0 chromaticity / Exif / Software,\n" +
+        "                              and a usable embedded ICC always wins outright)\n" +
+        "                              --decode-only/--dump-preinv keep the legacy decoder\n" +
+        "                              and reject --input-linear\n" +
+        "  --monochrome                fold linear RGB to one silver-image signal and allow\n" +
+        "                              colourless physical-carrier detection\n" +
+        "  --positive                  positive (slide / reversal) film mode: D_min maps to white,\n" +
+        "                              D_max maps to black\n" +
+        "  --intent <basic|none>       output intent (default: basic)\n" +
+        "  --t-base <r,g,b>            film base transmittance (e.g. 0.82,0.51,0.29)\n" +
+        "  --d-max <v>                 accepted for legacy scripts; no-op in the endpoint model\n" +
+        "  --d-max-per-channel <r,g,b> per-channel highlight endpoints; selects the endpoint\n" +
+        "                              model, where grade/pivot are not consulted\n" +
+        "  --grade <v>                 accepted for legacy scripts; no-op\n" +
+        "  --pivot <v>                 accepted for legacy scripts; no-op\n" +
+        "  --scan-exposure-ev <v>      accepted for legacy scripts; no-op\n" +
+        "  --color-space <name>        step-4 target / output space (default: sRGB)\n" +
+        "  --print-lut <path.cube>     print-film emulation / look; a 3D LUT taking Cineon log in.\n" +
+        "  --lut-output <enc>          what the cube emits: Rec709 | DciP3 | Srgb | Rec2020Pq\n" +
+        "                              (default: the cube's header; required if it has none).\n" +
+        "                              Built in: :kodak-2383, :fujifilm-3513di\n" +
+        "  --lcc <path>                LCC flat-field reference; must match input family\n" +
+        "                              (RAW+RAW or TIFF+TIFF), applied before Path A\n" +
+        "  --lcc-linear                treat the LCC TIFF as linear (default: sRGB gamma)\n" +
+        "  --decouple-matrix <9 vals>  Path-A decouple 3×3 (row-major m00,m01,...,m22)\n" +
+        "  --decouple-mode <linear|density>  decouple domain (default: linear)\n" +
+        "  --decouple-chroma-matrix <9 vals> chroma-compensation 3×3 fed into inversion\n" +
+        "  --decouple-chroma-amp <r,g,b>     per-channel chroma amp fed into inversion\n" +
+        "  --decouple-cal-r/-g/-b <path>     R/G/B light-source calibration frames\n" +
+        "  --print-decouple-calib            compute+print Path-A matrices from cal frames, exit\n" +
+        "  --print-film-base-calib           sample+print film_base params from -i, exit\n" +
+        "  --fb-base-rect <x,y,w,h>          T_base rect (normalised); enables d_max/wb output\n" +
+        "  --fb-dmax-rect <x,y,w,h>          D_max rect (a fully-exposed / shadow area)\n" +
+        "  --fb-wb-rect <x,y,w,h>            neutral rect → wb_offset then wb_high\n" +
+        "  --fb-roll <p1;p2;...>             roll frames → evidence-aware base and highlight proxy\n" +
+        "  --fb-roll-values <p1;p2;...>      post-decouple values for the roll (masks stay on --fb-roll)\n" +
+        "  --sprocket-35mm             mask and whiten detected rows of 35 mm perforations\n" +
+        "  --fb-sprocket-threshold <v>       board↔base luma cut for --fb-roll");
+}
+
+/// <summary>
+/// Deterministic stand-in for the Deep-WB net: grey-world gains, no resize. Exists so the
+/// AutoWbAffineIterative loop can be parity-checked against Python — the real ONNX net can
+/// never be bit-matched across onnxruntime/PIL and C#, but the loop around it is pure
+/// arithmetic and must be. tools/parity/ref_wb.py monkeypatches the identical function over
+/// deep_wb_correct_once.
+/// </summary>
+sealed class GreyWorldCorrector : IDeepWbCorrector
+{
+    public (ImageBuffer Input, ImageBuffer Output) CorrectOnce(ImageBuffer srgbPositive)
+    {
+        int n = srgbPositive.PixelCount;
+        var inp = new ImageBuffer(srgbPositive.Width, srgbPositive.Height);
+        for (int i = 0; i < inp.Data.Length; i++)
+            inp.Data[i] = Math.Clamp(srgbPositive.Data[i], 0.0f, 1.0f);
+
+        // float32 sequential accumulation — matches numpy's mean(axis=0) on (N,3) float32.
+        float m0 = 0, m1 = 0, m2 = 0;
+        for (int p = 0; p < n; p++) { m0 += inp.Data[p * 3]; m1 += inp.Data[p * 3 + 1]; m2 += inp.Data[p * 3 + 2]; }
+        m0 /= (float)n; m1 /= (float)n; m2 /= (float)n;
+        float grey = (m0 + m1 + m2) / 3.0f;
+        float g0 = grey / MathF.Max(m0, 1e-6f), g1 = grey / MathF.Max(m1, 1e-6f), g2 = grey / MathF.Max(m2, 1e-6f);
+
+        var outp = new ImageBuffer(srgbPositive.Width, srgbPositive.Height);
+        for (int p = 0; p < n; p++)
+        {
+            outp.Data[p * 3] = Math.Clamp(inp.Data[p * 3] * g0, 0.0f, 1.0f);
+            outp.Data[p * 3 + 1] = Math.Clamp(inp.Data[p * 3 + 1] * g1, 0.0f, 1.0f);
+            outp.Data[p * 3 + 2] = Math.Clamp(inp.Data[p * 3 + 2] * g2, 0.0f, 1.0f);
+        }
+        return (inp, outp);
+    }
+}

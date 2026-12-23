@@ -1,0 +1,454 @@
+using Avalonia;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using OpenRevelare.Core;
+using OpenRevelare.Gui.Interop;
+using OpenRevelare.Gui.Models;
+
+namespace OpenRevelare.Gui.Services;
+
+/// <summary>
+/// Assembles the finished contact sheet: paper, the thumbnail grid with a frame number under
+/// every cell, and a substantial lab-record footer — one image.
+///
+/// The grid itself comes from <see cref="ContactSheet"/> as pixels; everything drawn around it
+/// needs a text rasteriser, so the surround is drawn here through Avalonia rather than in Core.
+/// Every metric scales off a 2048 px reference width, so the dialog's cheap narrow preview is
+/// the same design as the full-size export.
+/// </summary>
+public static class SheetComposer
+{
+    internal static bool IsSquareFormat(string? format)
+    {
+        string key = (format ?? "").Normalize(System.Text.NormalizationForm.FormKC)
+            .Replace(" ", "").Replace('×', 'x').ToLowerInvariant();
+        return key.Contains("6x6") || key is "66" or "120(66)" or "1:1";
+    }
+
+    // A square crop can round to e.g. 831×832. Preserve its edited orientation even
+    // when the roll predates format metadata. Only rotate clearly portrait copies.
+    internal static ImageBuffer IndexCell(ImageBuffer pixels, bool squareFormat = false) =>
+        !squareFormat && pixels.Height > pixels.Width * 1.05
+        ? OpenRevelare.Core.Geometry.ApplyOrientation(pixels, 1, false, false) : pixels;
+
+    internal static Options GalleryIndex(SheetStyle style) => new()
+    {
+        Style = style, Aspect = SheetAspect.ThreeTwo, Orientation = SheetOrientation.Landscape
+    };
+
+    private const double RefWidth = SheetDesign.ReferenceWidth;
+
+    // Choose the design at the export's reference scale. Integer rounding in gaps,
+    // cells and page padding can change near-tie scores; output resolution must never choose
+    // a different number of strips. Only raster dimensions use the requested maxLong.
+    private const int LayoutReferenceSize = (int)RefWidth;
+
+    private static readonly FontFamily Face =
+        new("Noto Sans SC, Microsoft YaHei, PingFang SC, Segoe UI, sans-serif");
+
+    /// <summary>What to print around the thumbnails. The palette and the page proportion are the
+    /// choices — the lab-print furniture (header, keylines, frame numbers) is the house style,
+    /// not a toggle.</summary>
+    public sealed record Options
+    {
+        public SheetStyle Style { get; init; } = SheetStyle.Light;
+
+        /// <summary>Proportion the finished page is solved for. Lives here rather than in
+        /// <see cref="ContactSheet"/> because only this class knows how much paper the surround
+        /// adds, and the surround is what makes a grid-shaped answer the wrong one.</summary>
+        public SheetAspect Aspect { get; init; } = SheetAspect.Auto;
+
+        /// <summary>Which way round <see cref="Aspect"/> is read. Moot for
+        /// <see cref="SheetAspect.Square"/>.</summary>
+        public SheetOrientation Orientation { get; init; } = SheetOrientation.Landscape;
+
+        // The library JPEG retains its compact geometry for old and new catalogs.
+        // The print dialog and exported pages share the larger folio margins.
+        public string? PrintTitle { get; init; }
+
+        public SheetTheme Theme => SheetTheme.For(Style);
+    }
+
+    /// <summary>Grid pixels plus the geometry needed to annotate them. Built once per roll and
+    /// reused across restyles — reprocessing the frames to change a colour would be absurd.</summary>
+    public sealed record Grid(ImageBuffer Image, ContactSheet.Layout Layout);
+
+    /// <summary>Lay out and render the thumbnail grid. Pure CPU; safe off the UI thread.</summary>
+    public static Grid BuildGrid(IReadOnlyList<ImageBuffer> thumbs, int maxLong, Options opt)
+    {
+        ContactSheet.Layout layout = Plan(thumbs, maxLong, opt);
+        return new Grid(ContactSheet.Build(thumbs, layout, opt.Theme.GapRgb), layout);
+    }
+
+    /// <summary>
+    /// Pick the grid the requested proportion asks for. Every column count from 1 to n is planned
+    /// and MEASURED as a finished sheet — the margins, header and footer are a fixed slab of
+    /// paper the grid does not know about, and at 12 frames they are enough to turn what looks
+    /// like a square grid into a portrait page — then scored against the target.
+    ///
+    /// Rank by the grid footprint first, with a smaller penalty for empty space in full mixed
+    /// rows. A short final row is intentional and never incurs a completeness penalty.
+    /// </summary>
+    public static ContactSheet.Layout Plan(IReadOnlyList<ImageBuffer> thumbs, int maxLong, Options opt)
+    {
+        int cols = ChooseColumns(thumbs, opt);
+        Metrics m = Metrics.Of(maxLong, opt);
+        return ContactSheet.Plan(thumbs, maxLong, m.GapXi, m.GapYi, cols);
+    }
+
+    private static int ChooseColumns(IReadOnlyList<ImageBuffer> thumbs, Options opt)
+    {
+        Metrics m = Metrics.Of(LayoutReferenceSize, opt);
+        int n = thumbs.Count;
+
+        ContactSheet.Layout? best = null;
+        double bestScore = double.NegativeInfinity;
+
+        for (int cols = 1; cols <= n; cols++)
+        {
+            // Rows are spaced wider than columns: the extra band is where the frame number goes.
+            // GapY and the minimum GapX are design values; full mixed rows may justify GapX.
+            ContactSheet.Layout l = ContactSheet.Plan(thumbs, LayoutReferenceSize, m.GapXi, m.GapYi, cols);
+            (int padX, int padY) = PadFor(l, opt);
+            PixelSize page = PaddedSize(l, padX, padY, opt);
+            // Measure only the paper outside the rectangular grid. Unfilled positions in the
+            // last strip are intentional and must not push the planner towards wider margins.
+            double coverage = (double)l.Width * l.Height / ((double)page.Width * page.Height);
+            // Horizontal ratio padding is especially conspicuous: it repeats beside every row and
+            // pulls the header inward. Prefer a grid that spends the unavoidable ratio difference
+            // vertically when the grid footprint is comparable.
+            double sidePadding = (double)(padX * 2) / page.Width;
+            double visual = coverage - sidePadding * 0.25;
+            if (l.Cells is { } cells)
+            {
+                // Refine close footprint scores using only complete rows. This discourages
+                // excessive holes in mixed rows without favouring divisors of the frame count.
+                double pictureArea = 0, rowArea = 0;
+                for (int first = 0; first + cols <= n; first += cols)
+                {
+                    int rowTop = int.MaxValue;
+                    for (int i = first; i < first + cols; i++)
+                    {
+                        ContactSheet.Layout.Cell cell = cells[i];
+                        pictureArea += (double)cell.Width * cell.Height;
+                        rowTop = Math.Min(rowTop, cell.Y);
+                    }
+                    rowArea += (double)l.Width * (l.RowBottom(first / cols) - rowTop);
+                }
+                if (rowArea > 0) visual -= (1 - pictureArea / rowArea) * 0.08;
+            }
+            if (best is null || visual > bestScore)
+            {
+                best = l;
+                bestScore = visual;
+            }
+        }
+        return best!.Cols;
+    }
+
+    /// <summary>
+    /// The extra margin, per side, that brings the page to the requested proportion — the ONLY
+    /// thing the fit is allowed to move.
+    ///
+    /// The column count alone cannot deliver a shape: it is one candidate per integer, and on the
+    /// tall side those are far apart — 36 frames of 3:2 can be 4×9 (0.47), 5×8 (0.69) or 6×6
+    /// (1.18), so a portrait 4:3 (0.75) and a portrait 3:2 (0.67) both had to settle for 5×8 and
+    /// came out as literally the same file.
+    ///
+    /// The requested page ratio never stretches the grid's gaps. Mixed rows may distribute a
+    /// small amount of spare width for justification, but the remaining page-ratio difference
+    /// belongs in the margins. Margin can widen the page as well as heighten it, so candidates
+    /// on either side of the target proportion remain usable.
+    ///
+    /// Because it works in both directions every column count can reach every target, so the
+    /// search above is free to pick the largest grid footprint rather than merely the
+    /// closest nominal grid shape. Nothing is capped: margin is paper around a grid that keeps
+    /// every pixel of its thumbnails; the compact base furniture keeps that paper subordinate.
+    ///
+    /// Bisected rather than solved: the metadata footer's height is derived from the page
+    /// WIDTH, so the page is a fixed point of the margin, not a formula with a closed form.
+    /// </summary>
+    private static (int X, int Y) PadFor(ContactSheet.Layout l, Options opt)
+    {
+        PixelSize bare = PaddedSize(l, 0, 0, opt);
+        double got = (double)bare.Width / Math.Max(1, bare.Height);
+        if (TargetAspect(opt.Aspect, opt.Orientation, got) is not { } target) return (0, 0);
+
+        bool widen = got < target;
+        // One side's worth. The page grows by twice this, centred, so the grid stays in the middle.
+        int lo = 0, hi = Math.Max(bare.Width, bare.Height);
+        while (hi - lo > 1)
+        {
+            int mid = lo + (hi - lo) / 2;
+            if (Reached(mid)) hi = mid; else lo = mid;
+        }
+        int pad = Reached(lo) ? lo : hi;
+        return widen ? (pad, 0) : (0, pad);
+
+        bool Reached(int pad)
+        {
+            PixelSize p = PaddedSize(l, widen ? pad : 0, widen ? 0 : pad, opt);
+            double a = (double)p.Width / Math.Max(1, p.Height);
+            return widen ? a >= target : a <= target;
+        }
+    }
+
+    /// <summary>
+    /// The exact proportion the page should be brought to, or null when it already satisfies the
+    /// request. <see cref="SheetAspect.Auto"/> asks for a BAND, so anything inside it is already
+    /// right and only a page outside gets pulled to the nearer edge — which is why an auto sheet
+    /// usually carries no extra margin at all.
+    /// </summary>
+    private static double? TargetAspect(SheetAspect want, SheetOrientation orient, double got)
+    {
+        const double Square = 1.0, FourThree = 4.0 / 3.0, ThreeTwo = 1.5;
+        double Face(double landscape) =>
+            orient == SheetOrientation.Portrait ? 1.0 / landscape : landscape;
+
+        if (want != SheetAspect.Auto)
+        {
+            double t = Face(want switch
+            {
+                SheetAspect.Square => Square,
+                SheetAspect.FourThree => FourThree,
+                _ => ThreeTwo,
+            });
+            return Math.Abs(Math.Log(got / t)) < 1e-6 ? null : t;
+        }
+
+        double lo = Math.Min(Face(Square), Face(FourThree));
+        double hi = Math.Max(Face(Square), Face(FourThree));
+        if (got < lo) return lo;
+        if (got > hi) return hi;
+        return null;   // already in the band
+    }
+
+    /// <summary>Size the export will be, without rendering a pixel of it — the planner alone
+    /// decides the geometry, so the dialog can label the button without doing the work.</summary>
+    public static PixelSize SizeFor(IReadOnlyList<ImageBuffer> thumbs, int maxLong, Options opt)
+        => SizeOf(Plan(thumbs, maxLong, opt), opt);
+
+    /// <summary>Choose the grid resolution from the FINISHED page's pixel budget. The surround
+    /// and footer count towards it, so square and landscape pages deliver the same megapixels.
+    /// Column selection remains independent of this raster size.</summary>
+    public static int ExportGridLimit(IReadOnlyList<ImageBuffer> thumbs, Options opt, SheetExportSize size)
+    {
+        int targetPixels = size switch
+        {
+            SheetExportSize.Small => 6_000_000,
+            SheetExportSize.Medium => 12_000_000,
+            SheetExportSize.Large => 24_000_000,
+            _ => throw new ArgumentOutOfRangeException(nameof(size)),
+        };
+        int limit = LayoutReferenceSize;
+        int bestLimit = limit;
+        double bestError = double.PositiveInfinity;
+        // Refine after rounding the actual cells, gaps and padding. No image allocation here.
+        for (int i = 0; i < 8; i++)
+        {
+            PixelSize page = SizeFor(thumbs, limit, opt);
+            double pixels = (double)page.Width * page.Height;
+            double error = Math.Abs(pixels / targetPixels - 1);
+            if (error < bestError) { bestError = error; bestLimit = limit; }
+            if (error < 0.002) break;
+            int next = Math.Max(1, (int)Math.Round(limit * Math.Sqrt(
+                targetPixels / pixels)));
+            if (next == limit) break;
+            limit = next;
+        }
+        return bestLimit;
+    }
+
+    /// <summary>The page with <paramref name="padX"/> / <paramref name="padY"/> of extra margin on
+    /// each side. Everything scales off the GRID's width, which the padding never touches, so the
+    /// header and strip keep the proportions they were designed with however wide the border.</summary>
+    private static PixelSize PaddedSize(ContactSheet.Layout l, int padX, int padY, Options opt)
+    {
+        Metrics m = Metrics.Of(l.Width, opt);
+        int w = l.Width + (int)Math.Round(m.Margin * 2) + padX * 2;
+        int h = (int)Math.Round(m.Header + m.Margin + l.Height + m.NumberBand + m.Margin) + padY * 2
+              + SheetInfoBar.HeightFor(w);
+        return new PixelSize(w, h);
+    }
+
+    /// <summary>The finished page, margin included.</summary>
+    private static PixelSize SizeOf(ContactSheet.Layout l, Options opt)
+    {
+        (int padX, int padY) = PadFor(l, opt);
+        return PaddedSize(l, padX, padY, opt);
+    }
+
+    /// <summary>
+    /// The page pixel the grid's top-left lands on, as <see cref="Compose"/> places it. Whole
+    /// pixels by construction — every metric it is built from is rounded — so the grid is drawn
+    /// 1:1 and a second set of cells can be laid over the composed page at exactly the same spot
+    /// (the HDR sheet, <see cref="ContactSheet.WithExtendedCells"/>).
+    /// </summary>
+    public static (int X, int Y) GridOrigin(ContactSheet.Layout layout, Options opt)
+    {
+        Metrics m = Metrics.Of(layout.Width, opt);
+        (int padX, int padY) = PadFor(layout, opt);
+        return ((int)(m.Margin + padX), (int)(m.Header + m.Margin + padY));
+    }
+
+    /// <summary>Compose the finished sheet. Must run on the UI thread (Avalonia rasteriser).</summary>
+    public static RenderTargetBitmap Compose(Grid grid, RollNotes notes, Options opt)
+    {
+        SheetTheme theme = opt.Theme;
+        PixelSize size = SizeOf(grid.Layout, opt);
+        // Deliberately the same basis SizeOf used — deriving margins from the composed width
+        // instead would shift them a few px and leave the bottom margin not matching the top.
+        Metrics m = Metrics.Of(grid.Layout.Width, opt);
+        var (gridX, gridY) = GridOrigin(grid.Layout, opt);
+
+        var rtb = new RenderTargetBitmap(size, new Vector(96, 96));
+        using (DrawingContext ctx = rtb.CreateDrawingContext())
+        {
+            ctx.FillRectangle(theme.Paper, new Rect(0, 0, size.Width, size.Height));
+
+            if (opt.PrintTitle is { } title)
+            {
+                double unit = grid.Layout.Width / RefWidth;
+                var heading = SheetInfoBar.Text(string.IsNullOrWhiteSpace(title) ? "Filmglow" : title,
+                    55 * unit, theme.Wordmark, FontWeight.SemiBold);
+                heading.MaxTextWidth = grid.Layout.Width * .66;
+                heading.MaxLineCount = 1;
+                heading.Trimming = TextTrimming.CharacterEllipsis;
+                var index = SheetInfoBar.Text(Loc.T("胶片印样"), 25 * unit, theme.BarValue, FontWeight.Medium);
+                var caption = SheetInfoBar.Text($"{notes.Format}   /   {grid.Layout.Count:00}".TrimStart(' ', '/'),
+                    20 * unit, theme.BarLabel, FontWeight.Normal);
+                caption.MaxTextWidth = grid.Layout.Width * .31;
+                caption.MaxLineCount = 1;
+                caption.Trimming = TextTrimming.CharacterEllipsis;
+                double cy = gridY - (m.Header + m.Margin) * .48;
+                ctx.DrawText(heading, new Point(gridX, cy - heading.Height / 2));
+                ctx.DrawText(index, new Point(gridX + grid.Layout.Width - index.Width, cy - index.Height));
+                ctx.DrawText(caption, new Point(gridX + grid.Layout.Width - caption.Width, cy + 9 * unit));
+            }
+            using WriteableBitmap gridBmp = BitmapConvert.ToBitmap(grid.Image);
+            ctx.DrawImage(gridBmp, new Rect(gridX, gridY, grid.Layout.Width, grid.Layout.Height));
+
+            DrawCellAnnotations(ctx, m, grid.Layout, gridX, gridY, theme);
+
+            SheetInfoBar.Draw(ctx, notes, size.Width,
+                              size.Height - SheetInfoBar.HeightFor(size.Width), theme);
+        }
+        return rtb;
+    }
+
+    private static void DrawCellAnnotations(DrawingContext ctx, Metrics m, ContactSheet.Layout l,
+                                            double gridX, double gridY, SheetTheme theme)
+    {
+        var pen = new Pen(theme.Keyline, m.Hairline);
+
+        // Repaint paper wherever film would not actually be: the bands between rows (which carry
+        // the frame numbers) and any empty cells in a short last row. Core fills those from a
+        // float triple while everything here is painted with the brush, so this also guarantees
+        // the two agree exactly rather than to within a rounding step.
+        for (int r = 0; r < l.Rows - 1; r++)
+        {
+            double bandY = gridY + l.RowBottom(r);
+            ctx.FillRectangle(theme.Paper, new Rect(gridX, bandY, l.Width, l.GapY));
+        }
+        for (int i = l.Count; l.Cells is null && i < l.Rows * l.Cols; i++)
+        {
+            (int ex, int ey) = l.Origin(i);
+            ctx.FillRectangle(theme.Paper, new Rect(gridX + ex, gridY + ey, l.ThumbW, l.ThumbH));
+        }
+
+        for (int i = 0; i < l.Count; i++)
+        {
+            ContactSheet.Layout.Cell cell = l.Frame(i);
+            double x = gridX + cell.X, y = gridY + cell.Y;
+
+            // Offset by half the stroke so the hairline sits just outside the frame rather than
+            // straddling the edge and eating a pixel of the photo.
+            double h = m.Hairline / 2;
+            ctx.DrawRectangle(null, pen, new Rect(x - h, y - h, cell.Width + m.Hairline,
+                                                  cell.Height + m.Hairline));
+
+            // Frame numbers are 1-based, like the edge printing on a roll.
+            FormattedText num = Text((i + 1).ToString("00"), m.NumberSize, theme.FrameNumber,
+                                     FontWeight.Medium);
+            ctx.DrawText(num, new Point(x, y + cell.Height + m.NumberGap));
+        }
+    }
+
+    /// <summary>
+    /// Read a composed sheet back out as an sRGB [0,1] buffer for the encoders.
+    /// Call on the UI thread.
+    ///
+    /// The byte order is taken from the bitmap rather than assumed. A render target's layout is
+    /// the platform's choice, not Avalonia's: Skia hands back Bgra8888 on Windows and Linux but
+    /// Rgba8888 on macOS, and this used to unpack Bgra unconditionally. On macOS that swapped R
+    /// and B in the EXPORTED file while the on-screen preview — which never goes through this
+    /// method, it draws the RenderTargetBitmap directly — stayed correct, so a blue sky came out
+    /// orange in the saved sheet and nowhere else.
+    ///
+    /// Anything other than the two 32-bit RGB orders would be a channel layout this loop cannot
+    /// describe, so it is rejected rather than silently mis-unpacked.
+    /// </summary>
+    public static ImageBuffer ToBuffer(RenderTargetBitmap sheet)
+    {
+        int w = sheet.PixelSize.Width, h = sheet.PixelSize.Height;
+        int stride = w * 4;
+        byte[] px = new byte[stride * h];
+        var buf = new ImageBuffer(w, h);
+        float[] d = buf.Data;
+
+        PixelFormat fmt = sheet.Format ?? PixelFormat.Bgra8888;
+        if (fmt != PixelFormat.Bgra8888 && fmt != PixelFormat.Rgba8888)
+            throw new NotSupportedException($"contact sheet render target has unsupported pixel format {fmt}");
+        // Byte offsets of R and B within each 4-byte pixel; G and A sit in the same place either way.
+        int rOff = fmt == PixelFormat.Rgba8888 ? 0 : 2;
+        int bOff = fmt == PixelFormat.Rgba8888 ? 2 : 0;
+
+        unsafe
+        {
+            fixed (byte* p = px)
+                sheet.CopyPixels(new PixelRect(0, 0, w, h), (IntPtr)p, px.Length, stride);
+        }
+
+        for (int i = 0, o = 0; i < px.Length; i += 4, o += 3)
+        {
+            // Premultiplied, but the sheet is fully opaque so the straight channels
+            // are already correct.
+            d[o] = px[i + rOff] / 255f;
+            d[o + 1] = px[i + 1] / 255f;
+            d[o + 2] = px[i + bOff] / 255f;
+        }
+        return buf;
+    }
+
+    private static FormattedText Text(string s, double size, IBrush brush, FontWeight weight) =>
+        new(s, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            new Typeface(Face, FontStyle.Normal, weight), size, brush);
+
+    /// <summary>The surround, scaled from the 2048 px reference design.</summary>
+    private readonly struct Metrics
+    {
+        public readonly double Header, Margin, Hairline, GapX, GapYExtra, NumberSize, NumberGap;
+
+        private Metrics(double s, bool print)
+        {
+            Header = print ? Math.Round(105 * s) : 0;
+            Margin = Math.Max(1, Math.Round((print ? 98 : SheetDesign.PaperInset) * s));
+            Hairline = Math.Max(1, Math.Round(2 * s));
+            GapX = Math.Round((print ? 36 : SheetDesign.SpacingUnit) * s);
+            // Row gap = column gap plus the band the frame number sits in.
+            GapYExtra = Math.Round((print ? 14 : 18) * s);
+            NumberSize = (print ? 21 : 17) * s;
+            NumberGap = Math.Round((print ? 8 : 4) * s);
+        }
+
+        public int GapXi => (int)GapX;
+        public int GapYi => (int)(GapX + GapYExtra);
+
+        // The last row needs the same label clearance as the inter-row bands. Include font
+        // line-height rather than just em size, so CJK/fallback font metrics cannot hit the footer.
+        public int NumberBand => (int)Math.Ceiling(NumberGap + NumberSize * 1.5);
+
+        public static Metrics Of(int width, Options opt) => new(width / RefWidth, opt.PrintTitle is not null);
+    }
+}

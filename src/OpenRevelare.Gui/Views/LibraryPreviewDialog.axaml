@@ -1,0 +1,57 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:i18n="using:OpenRevelare.Gui.Markup"
+        xmlns:vm="using:OpenRevelare.Gui.ViewModels"
+        xmlns:ctl="using:OpenRevelare.Gui.Controls"
+        x:Class="OpenRevelare.Gui.Views.LibraryPreviewDialog"
+        x:DataType="vm:MainViewModel" Background="{DynamicResource BgBrush}"
+        Width="1200" Height="820" MinWidth="720" MinHeight="440" WindowStartupLocation="CenterOwner">
+    <Grid RowDefinitions="Auto,*,Auto" Margin="12,8,12,10">
+        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+                <Button Name="Back" Content="{i18n:T '返回图库'}" />
+                <Button Name="Prev" Content="←" ToolTip.Tip="{i18n:T '上一帧'}" />
+                <Button Name="Next" Content="→" ToolTip.Tip="{i18n:T '下一帧'}" />
+                <TextBlock Text="{Binding CurrentFramePosition}" VerticalAlignment="Center" Classes="readout" />
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="{Binding CurrentFrame.FileName}" FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="10,0"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+                <TextBlock Name="Ratio" VerticalAlignment="Center" Classes="readout"/>
+                <Button Name="Smaller" Content="−"/>
+                <Button Name="Larger" Content="+"/>
+                <Button Name="Fit" Content="{i18n:T '适合窗口'}"/>
+                <Button Name="Actual" Content="100%" ToolTip.Tip="{i18n:T '实际像素 100%'}"/>
+                <Button Name="Develop" Classes="primary" Content="{i18n:T '修片'}"/>
+            </StackPanel>
+        </Grid>
+        <Border Grid.Row="1" Background="{DynamicResource ViewerBrush}" CornerRadius="8" ClipToBounds="True">
+            <Grid>
+                <Canvas Name="Stage" Background="Transparent" ClipToBounds="True">
+                    <ctl:ColorManagedImage Name="Photo" Stretch="Fill" IsHitTestVisible="False"/>
+                    <ctl:ColorManagedImage Name="Detail" Stretch="Fill" IsHitTestVisible="False"/>
+                </Canvas>
+                <TextBlock Name="Notice" HorizontalAlignment="Center" VerticalAlignment="Center"
+                           MaxWidth="500" TextWrapping="Wrap" IsHitTestVisible="False"/>
+            </Grid>
+        </Border>
+        <ListBox Grid.Row="2" Name="Thumbnails" ItemsSource="{Binding Frames}" Classes="filmstrip"
+                 SelectedItem="{Binding CurrentFrame, Mode=TwoWay}" Margin="0,8,0,0" Height="96"
+                 ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+            <ListBox.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+            </ListBox.ItemsPanel>
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <Grid Width="90" RowDefinitions="54,Auto">
+                        <TextBlock Text="{i18n:T '解码中…'}" IsVisible="{Binding IsPending}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="10" />
+                        <Image Source="{Binding Thumbnail}" Stretch="Uniform"/>
+                        <TextBlock Grid.Row="1" Text="{Binding Label}" TextTrimming="CharacterEllipsis"
+                                   FontSize="10" Margin="0,2,0,0" HorizontalAlignment="Center" />
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </Grid>
+</Window>

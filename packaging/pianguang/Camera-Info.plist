@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleIdentifier</key><string>local.pianguang.darkroom.camera</string>
+    <key>CFBundleDisplayName</key><string>片光相机组件</string>
+    <key>CFBundleName</key><string>片光相机组件</string>
+    <key>CFBundleIconFile</key><string>Filmglow</string>
+    <key>CFBundleExecutable</key><string>PianguangCamera</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>@VERSION@</string>
+    <key>CFBundleVersion</key><string>@VERSION@</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>LSBackgroundOnly</key><true/>
+    <key>NSCameraUsageDescription</key><string>连接松下相机进行实时取景、拍摄与传输。</string>
+    <key>NSPhotoLibraryUsageDescription</key><string>从 USB 相机接收用户选定的拍摄文件。</string>
+</dict>
+</plist>

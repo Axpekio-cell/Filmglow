@@ -1,0 +1,67 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:i18n="using:OpenRevelare.Gui.Markup"
+        x:Class="OpenRevelare.Gui.Views.LumixCaptureWindow"
+        Title="{i18n:T '片光 · USB 联机翻拍'}" Width="1120" Height="760" MinWidth="740" MinHeight="470"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgBrush}">
+    <Grid Margin="14" RowDefinitions="Auto,*,Auto">
+        <Grid ColumnDefinitions="*,Auto,Auto,Auto" Margin="0,0,0,10">
+            <StackPanel Spacing="4">
+                <TextBlock Text="{i18n:T '松下 S5M2X'}" FontSize="21" FontWeight="SemiBold" />
+                <TextBlock Name="ConnectionText" Text="{i18n:T '正在检查 USB 相机…'}" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextDimBrush}" />
+            </StackPanel>
+            <ComboBox Grid.Column="1" Name="QualitySelect" SelectedIndex="0" VerticalAlignment="Center"
+                      AutomationProperties.Name="USB 实时取景画质"
+                      ToolTip.Tip="{i18n:T '选择相机报告的最大分辨率，或沿用机身当前画质。切换时会重新连接。'}">
+                <ComboBoxItem Content="{i18n:T '最高画质'}" />
+                <ComboBoxItem Content="{i18n:T '相机当前画质'}" />
+            </ComboBox>
+            <Button Grid.Column="2" Name="ReconnectButton" Content="{i18n:T '重新连接'}" Click="OnReconnect"
+                    Margin="8,0" VerticalAlignment="Center" />
+            <Button Grid.Column="3" Content="{i18n:T '复制诊断'}" Click="OnCopyDiagnostics" VerticalAlignment="Center" />
+        </Grid>
+        <Border Grid.Row="1" Name="FrameBorder" Background="#FF101214" CornerRadius="6" ClipToBounds="True">
+            <Panel>
+                <TextBlock Name="NoFrameText" Text="{i18n:T '相机 USB 模式请选择 PC(Tether)'}"
+                           TextWrapping="Wrap" Margin="20" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <Canvas>
+                    <Image Name="CameraImage" IsVisible="False" Stretch="Fill"
+                           AutomationProperties.Name="相机取景和 RAW 对焦检查" />
+                </Canvas>
+                <Border Name="PanSurface" Background="Transparent" PointerPressed="OnPanPressed"
+                        PointerMoved="OnPanMoved" PointerReleased="OnPanReleased"
+                        ToolTip.Tip="{i18n:T '点击定位对焦区域，放大后可拖动查看。'}" />
+            </Panel>
+        </Border>
+        <Grid Grid.Row="2" RowDefinitions="Auto,Auto,Auto" ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+            <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Spacing="10" Margin="0,0,0,8">
+                <TextBlock Name="ImageInfoText" Text="{i18n:T '等待实时取景'}" FontWeight="SemiBold" />
+                <TextBlock Name="QualityText" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextDimBrush}" />
+            </StackPanel>
+            <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Name="RawExposureText" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TextDimBrush}" Margin="0,8,0,0" />
+            <StackPanel Grid.Row="1">
+                <TextBlock Name="TransferText" Text="{i18n:T '等待拍摄'}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Name="FolderText" MaxLines="1" TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextDimBrush}" />
+            </StackPanel>
+            <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="12,0,0,0">
+                <ComboBox Name="ZoomSelect" SelectedIndex="0" AutomationProperties.Name="画面缩放">
+                    <ComboBoxItem Content="{i18n:T '适合窗口'}" />
+                    <ComboBoxItem Content="{i18n:T '1:1 原始像素'}" />
+                    <ComboBoxItem Content="{i18n:T '2× 像素'}" />
+                    <ComboBoxItem Content="{i18n:T '4× 像素'}" />
+                    <ComboBoxItem Content="{i18n:T '8× 像素'}" />
+                </ComboBox>
+                <Button Name="BackToLiveButton" Content="{i18n:T '返回实时'}" Click="OnBackToLive" IsVisible="False" />
+                <Button Name="FocusShotButton" Content="{i18n:T 'RAW 对焦试拍'}" Click="OnFocusShot" IsEnabled="False"
+                        ToolTip.Tip="{i18n:T '拍摄一张临时 RAW，用传感器原始像素检查焦点，不加入当前卷。'}" />
+                <Button Name="CaptureButton" Classes="primary" Content="{i18n:T '拍摄并接收 RAW'}"
+                        Click="OnTakePhoto" IsEnabled="False" />
+            </StackPanel>
+        </Grid>
+    </Grid>
+</Window>

@@ -16,6 +16,22 @@
 
 本项目基于 [Toshihiko-Lin / Open-Revelare](https://github.com/Toshihiko-Lin/Open-Revelare) 独立开发和维护。片光从 1.0.0 开始独立编号。界面支持中文、English 和日本語。
 
+## 从选片到印样
+
+用「海岸的夏天」这卷 12 帧的演示图，看看片光的工作流程。界面和印样由片光实际渲染，照片由 AI 生成，卷信息为虚构示例。
+
+**图库**　在左侧选一卷，右侧就能看全卷。双击第 01 帧的灯塔，进入修片。
+
+[![片光图库，左侧列出胶卷，右侧按拍摄顺序排列 12 帧海岸风景](docs/showcase/gallery-zh.webp)](docs/showcase/gallery-zh.webp)
+
+**修片**　看着直方图调整反差、饱和度和印片机光号。用底部胶片条切换照片，也可以固定一张样片做双图对比。
+
+[![片光修片界面，中央显示红色灯塔，右侧为直方图和 CMYD 印片机光号，底部为胶片条](docs/showcase/edit-zh.webp)](docs/showcase/edit-zh.webp)
+
+**印样**　把灯塔、沿海列车和落日排在同一页。每张照片都保留帧号，页脚列出卷号、胶卷、相机和冲洗信息。
+
+[![「海岸的夏天」整卷印样，12 帧照片分三行排列，下方印有中文卷信息](docs/showcase/sheet-zh.webp)](docs/showcase/sheet-zh.webp)
+
 ## 安装
 
 **macOS 14 或更高版本，Apple 芯片（arm64）。** 1.0 暂只提供这个平台的应用包，内含 .NET 运行时。

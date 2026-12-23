@@ -4,6 +4,22 @@
 
 Filmglow is a desktop darkroom for digitized film. Import RAW captures or TIFF scans by roll, calibrate color or black-and-white negatives, or work directly on slides. Pin a reference frame while grading the next one. Review dust, adjust printer lights and composition, then export individual frames or a contact sheet.
 
+## From first frame to contact sheet
+
+Follow a 12-frame roll called *Coastal Summer* through Filmglow. The screenshots and contact sheet come from the app. The photos are AI-generated and the roll details are fictional.
+
+**Library** · Choose a roll on the left to see every frame on the right. Double-click the lighthouse in frame 01 to open it in Develop.
+
+[![Filmglow Library with a roll list beside a grid of 12 coastal photographs](docs/showcase/gallery-en.webp)](docs/showcase/gallery-en.webp)
+
+**Develop** · Watch the histogram as you adjust contrast, saturation and CMYD printer lights. Use the filmstrip to move between frames or pin a reference for a side-by-side comparison.
+
+[![Red lighthouse in Develop, with the histogram and printer lights on the right and a filmstrip below](docs/showcase/edit-en.webp)](docs/showcase/edit-en.webp)
+
+**Contact sheet** · See the lighthouse, coastal train and sunset on one page. Frame numbers make it easy to find a favorite again, and the footer records the roll number, film, camera and lab.
+
+[![Coastal Summer contact sheet with 12 numbered photographs in three rows and roll details in English](docs/showcase/sheet-en.webp)](docs/showcase/sheet-en.webp)
+
 ## Getting started
 
 Use macOS 14 or later on an Apple silicon Mac. Verify the ZIP against [SHA256SUMS](https://github.com/Axpekio-cell/Filmglow/releases/tag/v1.0.0), extract it and move Filmglow.app to Applications. This self-contained build is ad hoc signed and has no Apple notarization. macOS may block launch. Verify the source before opening it.
